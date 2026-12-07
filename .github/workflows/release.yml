@@ -99,6 +99,7 @@ jobs:
           Copy-Item dist\SavTV-androidtv-$env:VERSION.apk tvsetup\build\SavTV_$env:VERSION.apk
           $env:SAVTV_SRC_TVSETUP = (Resolve-Path tvsetup).Path
           $env:SAVTV_BRANDING = (Resolve-Path branding).Path
+          $env:SAVTV_SOURCES_NEUTRES = '1'
           $env:SAVTV_ISCC = $iscc
           python installer/build.py --version $env:VERSION
           if ($LASTEXITCODE) { throw "echec de l'installeur ($LASTEXITCODE)" }

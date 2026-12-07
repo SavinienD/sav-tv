@@ -23,7 +23,7 @@ PACKAGES = ['yt-dlp[default]', 'yt-dlp-ejs', 'streamlink', 'pillow', 'websocket-
 
 # ---- relais : ce qui part chez les gens
 RELAIS_SKIP_DIRS = {'out', 'imgcache', '__pycache__', '_srch_tmp', 'logs', '.cache', 'tests'}
-RELAIS_SKIP_FILES = {'install_tv.py', 'tv_deploy.py', 'vol_watch.py', 'jf_ensure.py'}          # outils propres au PC de Savinien
+RELAIS_SKIP_FILES = {'install_tv.py', 'tv_deploy.py', 'vol_watch.py', 'jf_ensure.py', 'perf_rotation.py', 'perf_ab_report.py'}          # outils propres au PC de Savinien
 RELAIS_SKIP_RE = re.compile(r'(_wait\d*\.py|_hooks\.py|\.log|\.ts|\.bak.*|\.tmp|\.txt|\.csv|\.env|\.pem|\.key)$', re.I)
 RELAIS_PRIVATE = {'jellyfin_key.json', 'a_voir.json', 'ytv_cache.json', 'yt_favs.json', 'vol_watch.json', 'tv_token.txt', 'tv_ip.txt', 'auto_return.txt',
                   'installed_at.txt', 'home_cache.json', 'profil.json', 'jetons.json'}
@@ -148,6 +148,17 @@ def stage_data(version):
         if marker in s: log('correctif déjà présent :', marker); continue
         if s.count(old) != 1: log('AVERTISSEMENT correctif sans objet (motif absent) :', fn, marker); continue
         open(p, 'w', encoding='utf-8', newline='').write(s.replace(old, new)); log('correctif appliqué :', marker)
+    # tout module local importé par le relais doit être dans le paquet
+    import ast
+    dst = os.path.join(DATA, 'tv-relais'); miss = set()
+    for f in os.listdir(dst):
+        if not f.endswith('.py'): continue
+        for node in ast.walk(ast.parse(open(os.path.join(dst, f), encoding='utf-8').read())):
+            names = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module] if isinstance(node, ast.ImportFrom) and node.module else []
+            for nm in names:
+                top = nm.split('.')[0]
+                if os.path.isfile(os.path.join(SRC_RELAIS, top + '.py')) and not os.path.isfile(os.path.join(dst, top + '.py')): miss.add('%s (importé par %s)' % (top, f))
+    if miss: sys.exit('relais : modules importés absents du paquet : ' + ', '.join(sorted(miss)))
     r = subprocess.run([os.path.join(RT, 'python', 'python.exe'), '-c', 'import ast,sys,glob\nfor f in glob.glob(sys.argv[1]+"/*.py"): ast.parse(open(f,encoding="utf-8").read(), f)',
                         os.path.join(DATA, 'tv-relais')], capture_output=True, text=True)
     if r.returncode: sys.exit('relais : erreur de syntaxe après correctifs\n' + r.stderr)
@@ -179,7 +190,7 @@ def secret_values():
 def perso_images():
     """Empreintes des images perso (logo du couple) : aucune ne doit être dans le paquet."""
     out = set()
-    for p in (os.path.join(SRC_APP, 'icon.png'), os.path.join(SRC_APP, 'assets', 'logo_source.png'), os.path.join(SRC_APP, 'assets', 'splash_logo.jpg')):
+    for p in (() if os.environ.get('SAVTV_SOURCES_NEUTRES') else (os.path.join(SRC_APP, 'icon.png'), os.path.join(SRC_APP, 'assets', 'logo_source.png'), os.path.join(SRC_APP, 'assets', 'splash_logo.jpg'))):   # CI : sources déjà neutres
         if os.path.isfile(p): out.add(sha256(p))
     bl = os.path.join(HERE, 'branding_local')
     for dp, dn, fn in os.walk(bl):

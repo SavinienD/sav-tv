@@ -1,8 +1,8 @@
 r"""A/B passif de l'accueil Sav TV (savtv_perf) : change tv-relais/perf_flags.json selon un calendrier, sans toucher à la télé.
 Une variante par jour Sav TV, de 01:00 à 01:00 le lendemain : la soirée (18:00-01:00) se passe donc entièrement sous une seule variante,
 et le changement se fait la nuit ou en journée, au premier passage où la télé n'est PAS en lecture (sinon : rien, on réessaie au passage suivant).
-Calendrier : SEQ = A, C, B, D, F, I, J, A ; jour 0 = jour où la télé envoie sa première ligne « fps TV accueil … v= » (perf.js installé),
-ou date donnée par --debut. Après la séquence : variante A, la rotation s'arrête d'elle-même.
+Calendrier : SEQ = A, F, E, C, B, D, I, J, A ; jour 0 = jour Sav TV COMPLET qui suit la première ligne « fps TV accueil … v= » (perf.js installé),
+ou date donnée par --debut. Avant le jour 0 : variante A. Après la séquence : variante A, la rotation s'arrête d'elle-même.
 « En lecture » (refus du changement) : relais 8899 injoignable, flux en cours (stream_on), flux il y a < 120 s,
 ou lecture lancée (jf/yt/tw/musique) il y a < 3 h alors que la télé parle encore au relais (tv_s < 600 s).
 Chaque passage archive aussi les lignes de mesure de relay.log dans perf_ab_hist.log (relay.log peut repartir de zéro).
@@ -17,12 +17,12 @@ A = sys.argv[1:]
 def opt(k, d=None): return A[A.index(k) + 1] if k in A else d
 D = os.path.abspath(opt('--dir', os.path.dirname(os.path.abspath(__file__))))
 IDLE = opt('--idle', 'http://127.0.0.1:8899/idle')
-SEQ = ['A', 'C', 'B', 'D', 'F', 'I', 'J', 'A']
+SEQ = ['A', 'F', 'E', 'C', 'B', 'D', 'I', 'J', 'A']   # F et E d'abord : 1res mesures télé du 08/12, images lentes surtout « ? » (sans changement du DOM) et « lz » (vignettes)
 BASCULE_H = 1                                   # le jour Sav TV commence à 01:00
 NOW = dt.datetime.strptime(opt('--maintenant'), '%Y-%m-%d %H:%M') if opt('--maintenant') else dt.datetime.now()
 SEC = '--sec' in A or '--etat' in A
 LOG, FLAGS, STATE, HIST = (os.path.join(D, f) for f in ('relay.log', 'perf_flags.json', 'perf_rotation_state.json', 'perf_ab_hist.log'))
-MESURE = re.compile(r'(fps TV accueil .* v=\S+|tv: perf (accueil|variante) TV v=)')
+MESURE = re.compile(r'(fps TV accueil .* v=\S+|tv: perf (accueil|variante) (TV )?v=)')  # perf.js 00:06 : sans TV/PC
 LECTURE = re.compile(r' (jf play |ytv résolu|tv: play_start|foyer yt|start [a-z0-9_]{2,40}$|twf |mus )')
 
 def jour(t): return (t - dt.timedelta(hours=BASCULE_H)).date()
@@ -68,7 +68,7 @@ if not st.get('debut'):                          # jour 0 = première mesure de 
     tv = [l for l in (L + (open(HIST, encoding='utf-8', errors='replace').read().splitlines() if os.path.exists(HIST) else [])) if 'fps TV accueil' in l and ' v=' in l]
     if tv:
         t0 = NOW - dt.timedelta(seconds=max(age_ligne(l) for l in tv))   # la plus ancienne
-        st['debut'] = jour(t0).isoformat(); st['source'] = 'auto : ' + min(tv)[:14]
+        st['debut'] = (jour(t0) + dt.timedelta(days=1)).isoformat(); st['source'] = 'auto : 1re mesure ' + min(tv)[:14] + ', jour 0 = jour Sav TV suivant (complet)'
 cur = lire(FLAGS, {}).get('v', 'A')
 if st.get('debut'):
     n = (jour(NOW) - dt.date.fromisoformat(st['debut'])).days

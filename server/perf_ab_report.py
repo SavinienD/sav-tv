@@ -21,7 +21,7 @@ for l in L:
     g = l[:5] if pj else ''
     m = re.search(r'fps %s accueil fps=(\d+) pire=(\d+)ms n=(\d+) v=(\S+)' % qui, l)
     if m: F.setdefault((m.group(4), g), []).append((int(m.group(1)), int(m.group(2)), l[:5])); continue
-    m = re.search(r'tv: perf accueil %s v=(\S+) f=\S+ img=(\d+) lent50=(\d+) lent100=(\d+) pire=\d+ms causes=(\S+)' % qui, l)
+    m = re.search(r'tv: perf accueil %sv=(\S+) f=\S+ img=(\d+) lent50=(\d+) lent100=(\d+) pire=\d+ms causes=(\S+)' % ('(?:TV )?' if qui == 'TV' else 'PC '), l)  # perf.js 00:06 : sans TV/PC
     if m:
         d = P.setdefault((m.group(1), g), {'l50': 0, 'l100': 0, 'n': 0, 'c': {}}); d['n'] += 1; d['l50'] += int(m.group(3)); d['l100'] += int(m.group(4))
         for c in m.group(5).split(','):

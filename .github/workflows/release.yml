@@ -88,6 +88,7 @@ jobs:
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
           python tools/fetch_deps.py --dest installer/cache
           if ($LASTEXITCODE) { throw 'dependances introuvables' }
+          python -m pip install --quiet --disable-pip-version-check pillow
           python tools/build.py --stage-pc
           New-Item -ItemType Directory -Force _src | Out-Null
           Copy-Item server _src\tv-relais -Recurse -Force

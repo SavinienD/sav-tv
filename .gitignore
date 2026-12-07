@@ -22,3 +22,5 @@ installer/dist/
 _src/
 tvsetup/tools/
 !tvsetup/tests/fixtures/tizen/test-author.p12
+!tvsetup/savtv_tvsetup/tizen/sdk/*.p12
+!tvsetup/tests/fixtures/tizen/official/*/cli.wgt

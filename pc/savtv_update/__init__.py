@@ -272,6 +272,19 @@ class Updater:
         self.save(trial=None, rollback_at=time.time())
         return False
 
+    def fetch_apk(self, m):
+        """APK Android TV de la Release dans DATA\\apk (savtv_tvsetup l'installe sur les télés Android)."""
+        name = 'SavTV-androidtv-%s.apk' % m['version']
+        if name not in m.get('files', {}): return None
+        try:
+            p = self.download(m, name); d = os.path.join(self.data, 'apk'); os.makedirs(d, exist_ok=True)
+            for f in os.listdir(d):
+                if f.startswith('SavTV') and f.endswith('.apk') and f != name: os.remove(os.path.join(d, f))
+            shutil.copy2(p, os.path.join(d, name)); os.remove(p)
+            return name
+        except Exception as e:
+            self.log('APK : erreur', repr(e)); return None
+
     def push_tvs(self, v):
         try:
             res = self.tv_hook(self.data) if self.tv_hook else None
@@ -310,6 +323,7 @@ class Updater:
                 if pend and pend == self.current(): self.step('télés'); self.push_tvs(pend)
                 return {'etat': 'a_jour', 'version': self.current(), 'derniere': m['version']}
             if not self.apply_light(m): return {'etat': 'retour_arriere', 'version': self.current(), 'fautive': m['version']}
+            self.fetch_apk(m)
             self.step('télés'); tv = self.push_tvs(m['version'])
             self.cleanup()
             return {'etat': 'mis_a_jour', 'version': m['version'], 'teles': tv}

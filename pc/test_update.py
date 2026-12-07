@@ -117,6 +117,12 @@ class UpdaterTest(unittest.TestCase):
         self.assertTrue(self.svc.alive()); self.assertEqual(self.tv, ['1.1.0'])
         self.assertFalse(self.u.state().get('trial')); self.assertEqual(su.status(self.u)['version'], '1.1.0')
 
+    def test_apk_android(self):
+        self.rel.publish('1.1.0', {'SavTV-update-1.1.0.zip': payload('1.1.0'), 'SavTV-androidtv-1.1.0.apk': b'apk'})
+        os.makedirs(os.path.join(self.data, 'apk')); open(os.path.join(self.data, 'apk', 'SavTV-androidtv-1.0.0.apk'), 'wb').close()
+        self.assertEqual(self.u.run()['etat'], 'mis_a_jour')
+        self.assertEqual(os.listdir(os.path.join(self.data, 'apk')), ['SavTV-androidtv-1.1.0.apk'])
+
     def test_logo_local(self):
         bl = os.path.join(self.data, 'branding_local', 'tv-iptv'); os.makedirs(bl)
         with open(os.path.join(bl, 'icon.png'), 'w') as f: f.write('logo perso')

@@ -15,8 +15,10 @@ APP_SKIP = ['*.bak*', '*.tmp', 'author-signature.xml', 'signature*.xml', 'deploy
 SERVER_FILES = ['*.py', 'chaines_base.json', 'ytv_jsc.js', 'pc/*.html', 'pc/*.js', 'pc/*.css', 'pc/*.png', 'pc/*.svg']
 SERVER_SKIP = ['install_tv.py', 'tv_deploy.py', 'vol_watch.py', 'jf_ensure.py', 'jf_hooks.py', '*_wait.py', '*_wait[0-9].py']
 SERVER_SEED = ['chaines.json', 'epg.json', 'colors.json']   # caches publics posés à la 1re installation
+TVSETUP_FILES = ['README.md', 'savtv_tvsetup/**', 'scripts/*', 'tests/*']
+TVSETUP_SKIP = ['protected.json', '*/protected.json', 'tvs.json', '*.pyc', '*.log']
 INSTALLER_FILES = ['build.py', 'RUNTIME', 'installer/*', 'launcher/launcher.c', 'launcher/launcher.exe', 'service/*', 'pc/**', 'tools/**']
-INSTALLER_SKIP = ['pc/version.txt', 'pc/runtime.txt', '*.log', '*.obj', 'launcher/*.obj']
+INSTALLER_SKIP = ['pc/version.txt', 'pc/runtime.txt', '*.log', '*.obj', 'launcher/*.obj', 'pc/savtv_update/**', 'pc/plugins/update.py', 'pc/admin/plugins/update.js']
 ANDROID_FILES = ['build.gradle', 'settings.gradle', 'gradle.properties', 'gradlew', 'gradlew.bat', 'build.ps1',
                  'gradle/wrapper/*', 'app/build.gradle', 'app/lint.xml', 'app/src/**']
 
@@ -35,18 +37,19 @@ RULES = [
     ('android/app/build.gradle', r'versionCode (\d+)', r"versionCode((project.findProperty('savtvVersionCode') ?: '\1') as int)"),
     ('android/app/build.gradle', r'versionName ("[^"]+")', r"versionName(project.findProperty('savtvVersion') ?: \1)"),
     ('android/**', r'192\.168\.\d+\.\d+', '192.168.1.20'),
+    ('tvsetup/**', r'192\.168\.0\.\d+', '192.168.1.20'),
     ('android/build.ps1', r'[A-Za-z]:\\Users\\[^\\]+\\[\w.-]+\\android\\build\.ps1', r'android\\build.ps1'),
-    ('pc/savtv_tvsetup/common.py', r'os\.environ\.get\("SAVTV_WEBAPP_SRC", r"[^"]*"\)', 'os.environ.get("SAVTV_WEBAPP_SRC", "")'),
     ('installer/build.py', r'(?s)\nPATCHES = \[\n.*?\n\]\n', '\nPATCHES = []   # sources déjà nettoyées par tools/sync.py\n'),
-    ('installer/build.py', r'(?s)    allowed = \{.*?\}\n(?=    bad)', '    allowed = set()\n'),
+    ('installer/build.py', r'(?s)    allowed = \{.*?\}\n(?=    (?:#|bad))', '    allowed = set()\n'),
+    ('installer/build.py', r"    # l'appli web garde « http://192\.168\.0\.\d+:8899/ »[^\n]*\n", ''),
+    ('installer/build.py', r"h\[1\] == '192\.168\.0\.\d+'", "h[1] == ''"),
     ('installer/build.py', r"pat = re\.compile\(r'\(C:.*?, re\.I\)\n", "pat = re.compile(os.environ.get('SAVTV_PERSO_RE') or r'-----BEGIN [A-Z ]*PRIVATE KEY', re.I)\n"),
 ]
 
 FORBIDDEN = [
     (r'[A-Za-z]:\\\\?Users\\\\?(?!Public)\w+', 'chemin perso'),
-    (r'/Users/[a-z][\w.-]*/|/home/[a-z][\w.-]*/', 'chemin perso'),
-    (r'192\.168\.(?!1\.20\b)\d+\.\d+', 'IP locale'),
-    (r'\b10\.0\.0\.\d+\b', 'IP locale'),
+    (r'/Users/[a-z][\w.-]*/|/home/(?!owner/)[a-z][\w.-]*/', 'chemin perso'),   # /home/owner = dossier de la télé Tizen
+    (r'192\.168\.0\.\d+', 'IP locale'),   # réseau de Savinien ; 192.168.1.x = exemples
     (r'2a93d699|SHCEPN4F3M4BM|7c-64-56-57|3C:C5:DD', 'identifiant d\'appareil'),
     (r'ocid1\.\w+', 'identifiant Oracle'),
     (r'TP-Link_\w+|75962395', 'Wi-Fi'),
@@ -66,23 +69,36 @@ def match(rel, pats):
     return False
 
 
-def collect(src, keep, skip=()):
+def collect(src, keep, skip=(), tests=False):
     out = []
     for dp, dns, fns in os.walk(src):
-        dns[:] = [d for d in dns if d not in ('__pycache__', 'tests', 'out', 'imgcache', 'build', '.gradle', '.git')]
+        dns[:] = [d for d in dns if d not in ('__pycache__', 'out', 'imgcache', 'build', '.gradle', '.git') and (tests or d != 'tests')]
         for f in fns:
             rel = os.path.relpath(os.path.join(dp, f), src).replace('\\', '/')
             if match(rel, keep) and not match(rel, skip): out.append(rel)
     return sorted(out)
 
 
-def copy_tree(src, dst_name, keep, skip=()):
+def copy_tree(src, dst_name, keep, skip=(), tests=False):
     dst = os.path.join(REPO, dst_name)
     if os.path.isdir(dst): shutil.rmtree(dst)
-    files = collect(src, keep, skip)
+    files = collect(src, keep, skip, tests)
     for rel in files:
         d = os.path.join(dst, rel); os.makedirs(os.path.dirname(d), exist_ok=True); shutil.copy2(os.path.join(src, rel), d)
     return [dst_name + '/' + r for r in files]
+
+
+def sdk_provenance():
+    d = os.path.join(REPO, 'tvsetup', 'savtv_tvsetup', 'tizen', 'sdk')
+    if not os.path.isdir(d): return
+    import hashlib
+    out = ('# Fichiers publics du SDK Tizen\n\nCopies des certificats livrés avec Tizen Studio (`tools/certificate-generator/certificates/`) et repris '
+           'par des projets publics comme Apps2Samsung. Ils sont identiques sur toutes les installations du SDK : ce ne sont pas des secrets. '
+           'La clé auteur de chaque foyer est créée sur son PC, jamais ici.\n\n| fichier | SHA-256 |\n|---|---|\n')
+    for f in sorted(os.listdir(d)):
+        if not f.endswith('.md'):
+            with open(os.path.join(d, f), 'rb') as fh: out += '| %s | %s |\n' % (f, hashlib.sha256(fh.read()).hexdigest())
+    with open(os.path.join(d, 'PROVENANCE.md'), 'w', encoding='utf-8', newline='\n') as fh: fh.write(out)
 
 
 def apply_rules(files):
@@ -109,10 +125,12 @@ def scan(paths=None):
         for f in fns:
             p = os.path.join(dp, f); rel = os.path.relpath(p, REPO).replace('\\', '/')
             if rel == 'tools/sync.py' or rel.endswith('.local.json'): continue
+            sdk_public = rel.startswith(('tvsetup/savtv_tvsetup/tizen/sdk/', 'tvsetup/tests/'))   # SDK public ; clés factices des tests
             if not f.endswith(TEXT_EXT) or os.path.getsize(p) > 2_000_000: continue
             try: txt = open(p, encoding='utf-8').read()
             except UnicodeDecodeError: continue
             for rx, why in FORBIDDEN:
+                if sdk_public and why == 'clé privée': continue   # fichiers publics du SDK Tizen (voir PROVENANCE.md)
                 for m in re.finditer(rx, txt):
                     ln = txt.count('\n', 0, m.start()) + 1
                     bad.append('%s:%d %s (%s)' % (rel, ln, why, m.group(0)[:12] + '…'))
@@ -140,7 +158,8 @@ def main():
             files += copy_tree(inst, 'installer', INSTALLER_FILES, INSTALLER_SKIP)
         tvs = cfg.get('tvsetup')
         if tvs and os.path.isdir(os.path.join(tvs, 'savtv_tvsetup')):
-            files += copy_tree(os.path.join(tvs, 'savtv_tvsetup'), 'pc/savtv_tvsetup', ['**'.replace('**', '*'), '*/*', '*/*/*'], ['*.pyc'])
+            files += copy_tree(tvs, 'tvsetup', TVSETUP_FILES, TVSETUP_SKIP, tests=True)
+            sdk_provenance()
         apply_rules(files)
         brand.main([])
         print(len(files), 'fichiers copiés, icônes neutres régénérées')

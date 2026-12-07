@@ -1,7 +1,8 @@
 """Notes de version en français pour la Release : section « ## <version> » de CHANGELOG.md.
 
 python tools/notes.py 2.0.0          -> texte de la section (ou le journal git si elle manque)
-python tools/notes.py --pre 2.0.0    -> « oui » si le titre de la section contient « bêta »
+python tools/notes.py --pre 2.0.0    -> « oui » si le titre de la section contient « bêta » (pré-version : pas proposée aux PC)
+python tools/notes.py --brouillon 2.0.0 -> « oui » si le titre contient « brouillon » (Release en brouillon, invisible)
 """
 import os, re, subprocess, sys
 
@@ -26,11 +27,13 @@ def git_log():
 
 def main():
     a = sys.argv[1:]
-    pre = '--pre' in a
+    pre = '--pre' in a and '--brouillon' not in a
     v = [x for x in a if not x.startswith('--')][0]
     title, body = section(v)
     if pre:
         print('oui' if title and re.search(r'b[eê]ta', title, re.I) else 'non'); return
+    if '--brouillon' in a:
+        print('oui' if title and re.search(r'brouillon', title, re.I) else 'non'); return
     sys.stdout.reconfigure(encoding='utf-8')
     print(body if body else 'Changements :\n\n' + git_log())
     if os.path.exists(os.path.join(REPO, 'dist', 'SavTV-Setup-%s.exe' % v)):

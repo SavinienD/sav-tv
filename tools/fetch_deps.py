@@ -11,6 +11,7 @@ PINNED = [
      'b5066b7bbdfba1293e5d15cda3caaea88fbeab35bd5b38c41c913d492aadfc4f'),
     ('get-pip.py', 'https://bootstrap.pypa.io/get-pip.py', None),
 ]
+ADB = 'https://dl.google.com/android/repository/platform-tools-latest-windows.zip'
 DENO = 'https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip'
 JELLYFIN = 'https://repo.jellyfin.org/files/server/windows/latest-stable/amd64/'
 
@@ -24,8 +25,21 @@ def get(url, tries=4):
             print('nouvel essai', url, e); time.sleep(5 * (i + 1))
 
 
+def fetch_adb(dest):
+    """adb.exe + DLL de platform-tools (Google) pour installer l'APK sur les télés Android."""
+    os.makedirs(dest, exist_ok=True)
+    if not os.path.exists(os.path.join(dest, 'adb.exe')):
+        with zipfile.ZipFile(io.BytesIO(get(ADB))) as z:
+            for n in ('adb.exe', 'AdbWinApi.dll', 'AdbWinUsbApi.dll', 'NOTICE.txt', 'source.properties'):
+                try: open(os.path.join(dest, n), 'wb').write(z.read('platform-tools/' + n))
+                except KeyError: pass
+    print('adb', os.path.getsize(os.path.join(dest, 'adb.exe')))
+
+
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument('--dest', default=os.path.join('installer', 'cache')); a = ap.parse_args()
+    ap = argparse.ArgumentParser(); ap.add_argument('--dest', default=os.path.join('installer', 'cache')); ap.add_argument('--adb')
+    a = ap.parse_args()
+    if a.adb: fetch_adb(a.adb); return
     os.makedirs(a.dest, exist_ok=True)
     for name, url, sha in PINNED:
         p = os.path.join(a.dest, name)

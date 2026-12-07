@@ -50,7 +50,10 @@ jobs:
         run: python -m unittest discover -s pc -p "test_*.py" -v
 
       - name: tv packages
-        run: python tools/build.py --web --wgt --ipk --update
+        run: |
+          python tools/fetch_deps.py --adb tvsetup/tools/adb
+          if ($LASTEXITCODE) { throw 'adb introuvable' }
+          python tools/build.py --web --wgt --ipk --update
 
       - name: android signing
         env:
@@ -112,4 +115,5 @@ jobs:
           python tools/notes.py $env:VERSION | Set-Content -Encoding utf8 notes.md
           $opts = @('--title', "Sav TV $env:VERSION", '--notes-file', 'notes.md')
           if ((python tools/notes.py --pre $env:VERSION) -eq 'oui') { $opts += '--prerelease' }
+          if ((python tools/notes.py --brouillon $env:VERSION) -eq 'oui') { $opts += '--draft' }
           gh release create $env:GITHUB_REF_NAME (Get-ChildItem dist -File).FullName @opts

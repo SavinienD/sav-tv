@@ -50,6 +50,7 @@ def generate():
     side = Image.new('RGB', (164, 314), BG); side.paste(sq(140), (12, 87)); save(side, 'installer/installer/wizard_side.bmp')
     save(sq(58), 'installer/installer/wizard_small.bmp')
     save(sq(512), 'installer/pc/admin/logo.png', optimize=True); save(sq(256), 'installer/pc/admin/logo256.png', optimize=True)
+    save(sq(512), 'tvsetup/savtv_tvsetup/assets/icon.png', optimize=True)
     return out
 
 

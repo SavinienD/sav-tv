@@ -125,6 +125,10 @@ def pc_files():
     for pkg in PC_PKGS:
         if os.path.isdir(os.path.join(REPO, 'pc', pkg)):
             for rel, full in _walk(os.path.join(REPO, 'pc', pkg)): out[pkg + '/' + rel] = full
+    tv = os.path.join(REPO, 'tvsetup')
+    for sub in ('savtv_tvsetup', 'tools'):   # tools/adb : téléchargé au build (tools/fetch_deps.py --adb)
+        if os.path.isdir(os.path.join(tv, sub)):
+            for rel, full in _walk(os.path.join(tv, sub), skip_dirs=('__pycache__', 'tests', 'build', 'dist')): out[sub + '/' + rel] = full
     return out
 
 

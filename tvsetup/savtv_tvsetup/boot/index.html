@@ -1,0 +1,21 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=1920">
+<title>Sav TV</title>
+<style>
+html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:#0b0b10;color:#fff;font-family:Inter,Helvetica,Arial,sans-serif}
+#svb{position:fixed;left:0;top:0;width:1920px;height:1080px;background:#0e0e14;z-index:99999}
+#svb img{position:absolute;left:810px;top:200px;width:300px;height:248px;border-radius:28px}
+#svb h1{position:absolute;left:0;top:480px;width:1920px;margin:0;text-align:center;font-size:72px;font-weight:800;letter-spacing:-1px}
+#svb .st{position:absolute;left:260px;top:600px;width:1400px;text-align:center;font-size:38px;color:#d8d8e2}
+#svb .hl{position:absolute;left:310px;top:690px;width:1300px;text-align:center;font-size:30px;line-height:46px;color:#9a9aac;display:none}
+#svb .bt{position:absolute;left:760px;top:900px;width:400px;height:84px;line-height:84px;border-radius:42px;background:#fff;color:#111;text-align:center;font-size:34px;font-weight:700;display:none}
+#svb .sp{position:absolute;left:936px;top:930px;width:48px;height:48px;border:6px solid #3a3a48;border-top-color:#ff4f6e;border-radius:50%;-webkit-animation:svr 1s linear infinite;animation:svr 1s linear infinite}
+#svb .vr{position:absolute;right:40px;bottom:30px;font-size:22px;color:#55556a}
+@-webkit-keyframes svr{to{-webkit-transform:rotate(360deg)}}@keyframes svr{to{transform:rotate(360deg)}}
+</style></head>
+<body>
+<div id="svb"><img src="logo.jpg" alt=""><h1>Sav TV</h1><div class="st" id="svb_st">Connexion au PC Sav TV…</div>
+<div class="hl" id="svb_hl"></div><div class="bt" id="svb_bt">Réessayer</div><div class="sp" id="svb_sp"></div><div class="vr" id="svb_vr"></div></div>
+<script src="boot-config.js"></script>
+<script src="shim.js"></script>
+<script src="boot.js"></script>
+</body></html>

@@ -45,6 +45,8 @@ jobs:
           Remove-Item gl, gl.zip -Recurse -Force
           python tools/sync.py --check
           if ($LASTEXITCODE) { throw 'motif interdit dans le depot' }
+          python tvsetup/scripts/fetch_tizen_sdk.py --check
+          if ($LASTEXITCODE) { throw 'fichiers du sdk tizen differents des sources publiques' }
 
       - name: tests
         run: python -m unittest discover -s pc -p "test_*.py" -v

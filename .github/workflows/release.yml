@@ -98,6 +98,7 @@ jobs:
           New-Item -ItemType Directory -Force tvsetup\build | Out-Null
           Copy-Item dist\SavTV-androidtv-$env:VERSION.apk tvsetup\build\SavTV_$env:VERSION.apk
           $env:SAVTV_SRC_TVSETUP = (Resolve-Path tvsetup).Path
+          $env:SAVTV_BRANDING = (Resolve-Path branding).Path
           $env:SAVTV_ISCC = $iscc
           python installer/build.py --version $env:VERSION
           if ($LASTEXITCODE) { throw "echec de l'installeur ($LASTEXITCODE)" }

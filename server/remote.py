@@ -17,7 +17,9 @@ Routes (relay.py -> handle(h, p), p = segments après 'remote') :
                                             {t:'txt',v:'texte',m:'set|add'} {t:'search',q:'...'} {t:'ch',n:12} {t:'jf',x:{id,t,ty,...}}
   GET  remote/api/oublier                   ce téléphone oublie son jeton
   -- télé (tv-iptv/telec.js) --
-  GET  remote/tv/poll?id=&s=                long-poll 20 s : {s, c:[ordres]} (ordres de plus de 8 s ignorés)
+  GET  remote/tv/poll?id=&s=&w=1            {s, c:[ordres], lp} ; w=1 : long-poll 20 s (ordres de plus de 8 s ignorés)
+                                            lp=1 tant qu'un téléphone a servi depuis 10 min : sinon la télé interroge toutes les 5 s
+                                            (pas de connexion gardée : Chrome 47 n'en ouvre que 6 par hôte)
   GET  remote/tv/etat?id=                   code courant (10 min), adresse, téléphones de cette télé (Réglages)
   GET  remote/tv/oublier?id=                oublie tous les téléphones de cette télé
 Sécurité : réseau local uniquement (adresses privées, Host = IP/localhost/.local, pas d'en-tête de proxy, coupé si SAVTV_CLOUD=1),
@@ -36,9 +38,10 @@ STALE = 8          # un ordre plus vieux n'est plus joué (télé qui se reconne
 CODE_TTL = 600     # code d'appairage (s)
 MAX_TEL = 12       # téléphones gardés (les plus anciens sortent)
 KEYS = ('up', 'down', 'left', 'right', 'ok', 'back', 'red', 'green', 'yellow', 'blue', 'play', 'del') + tuple('0123456789')
-JF_KEYS = ('id', 't', 'ty', 'y', 'g', 'min', 'nep', 'img', 'th', 'bd', 'pct', 'sid', 'si', 'ei')
+JF_KEYS = ('id', 't', 'ty', 'y', 'g', 'min', 'nep', 'img', 'th', 'bd', 'pct', 'pos')
 TVID = re.compile(r'[A-Za-z0-9]{6,32}')
-G = globals().get('G') or {'R': None, 'cv': threading.Condition(), 'seq': 0, 'q': [], 'tv': {}, 'codes': {}, 'fails': {}, 'rate': {}, 'qr': {}}
+G = globals().get('G') or {'R': None, 'cv': threading.Condition(), 'seq': 0, 'q': [], 'tv': {}, 'codes': {}, 'fails': {}, 'rate': {}, 'qr': {}, 'actif': 0}
+ACTIF = 600       # après le dernier usage d'un téléphone, la télé repasse en interrogation lente
 LK = threading.RLock()
 
 
@@ -135,18 +138,19 @@ def push(cmd, tv='*'):
         return G['seq']
 
 
-def poll(tvid, since, ip):
+def poll(tvid, since, ip, wait=True):
     with LK: G['tv'][tvid] = {'vu': time.time(), 'ip': ip}
-    end = time.time() + WAIT
+    end = time.time() + (WAIT if wait else 0)
+    lp = 1 if time.time() - G.get('actif', 0) < ACTIF else 0
     with G['cv']:
-        if since <= 0 or since > G['seq']: return {'s': G['seq'], 'c': []}   # première écoute : on part de maintenant
+        if since <= 0 or since > G['seq']: return {'s': G['seq'], 'c': [], 'lp': lp}   # première écoute : on part de maintenant
         while True:
             now = time.time()
             C = [x['c'] for x in G['q'] if x['s'] > since and x['tv'] in ('*', tvid) and now - x['t'] < STALE]
             if C or now >= end: break
             G['cv'].wait(min(end - now, 5))
             with LK: G['tv'][tvid]['vu'] = time.time()
-        return {'s': G['seq'], 'c': C[:40]}
+        return {'s': G['seq'], 'c': C[:40], 'lp': 1 if time.time() - G.get('actif', 0) < ACTIF else 0}
 
 
 # ---------------------------------------------------------------- appairage
@@ -403,7 +407,7 @@ def handle(h, p):
             if p == ['tv', 'poll']:
                 try: s = int(a('s', '0'))
                 except ValueError: s = 0
-                return _json(h, poll(tvid, s, ip))
+                return _json(h, poll(tvid, s, ip, a('w') == '1'))
             if p == ['tv', 'etat']:
                 with LK: G['tv'].setdefault(tvid, {'vu': time.time(), 'ip': ip})['vu'] = time.time()
                 c = _code_pour(tvid, fresh_min=60)
@@ -416,7 +420,7 @@ def handle(h, p):
                 return _json(h, {'ok': 1, 'n': n - len(d['tel'])})
             return h.send(404)
         if p[:1] == ['api']:
-            c = p[1:]
+            c = p[1:]; G['actif'] = time.time()   # un téléphone sert : la télé passe en long-poll
             if c == ['demande']:
                 if not rate('dem:' + ip, 6, 60): return _json(h, {'ok': 0, 'err': 'Patiente une minute avant de redemander un code.'}, 429)
                 return _json(h, demande(ip))

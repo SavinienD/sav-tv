@@ -32,7 +32,10 @@ def req(path, body=None, method=None, token=None, timeout=20, raw=False):
 
 
 def public_info():
-    try: return req('/System/Info/Public', timeout=4)
+    """None tant que le vrai serveur n'est pas prêt (au démarrage, Jellyfin 12 répond d'abord par une appli d'attente en camelCase / 503)."""
+    try:
+        i = req('/System/Info/Public', timeout=4)
+        return i if isinstance(i, dict) and 'Version' in i else None
     except Exception: return None
 
 
@@ -58,12 +61,29 @@ def _save(path, obj):
     private(path)
 
 
+_ME = []
+
+
+def _my_sid():
+    if not _ME:
+        import subprocess
+        try:
+            out = subprocess.run(['whoami', '/user', '/fo', 'csv', '/nh'], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL,
+                                 creationflags=0x08000000).stdout
+            _ME.append(out.strip().split(',')[-1].strip('"'))
+        except Exception: _ME.append('S-1-5-18')
+    return _ME[0]
+
+
 def private(path):
-    """Fichier de clés : lisible seulement par SYSTEM et les administrateurs (pas par les comptes utilisateurs du PC)."""
+    """Fichier de clés : lisible seulement par SYSTEM, les administrateurs et le compte du service (pas par les autres comptes du PC)."""
     if os.name != 'nt': return
     try:
         import subprocess
-        subprocess.run(['icacls', path, '/inheritance:r', '/grant:r', '*S-1-5-18:F', '*S-1-5-32-544:F', '/Q'], capture_output=True, timeout=30,
+        g = ['*S-1-5-18:F', '*S-1-5-32-544:F']
+        me = _my_sid()
+        if me.startswith('S-1-') and me != 'S-1-5-18': g.append('*%s:F' % me)
+        subprocess.run(['icacls', path, '/inheritance:r', '/grant:r'] + g + ['/Q'], capture_output=True, timeout=30,
                        stdin=subprocess.DEVNULL, creationflags=0x08000000)
     except Exception as e: _log('acl', e)
 

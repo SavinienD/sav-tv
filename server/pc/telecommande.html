@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0b0b10"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<title>Sav TV · Télécommande</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#0b0b10;color:#fff;font:16px/1.4 Inter,-apple-system,Segoe UI,Roboto,Arial,sans-serif;-webkit-user-select:none;user-select:none;overscroll-behavior:none}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-action:manipulation}
+input,textarea{font:inherit;-webkit-user-select:text;user-select:text}
+header{display:flex;align-items:center;gap:10px;padding:14px 18px 8px;padding-top:max(14px,env(safe-area-inset-top))}
+header .lg{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,#FF4F6E,#ff8a5c);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px}
+header h1{font-size:19px;margin:0;font-weight:700;flex:1}
+.pill{font-size:13px;padding:5px 11px;border-radius:20px;background:#1b1b24;color:#aaa;white-space:nowrap}.pill.on{color:#7CE3A1}.pill.on:before{content:"● "}.pill.off:before{content:"○ "}
+main{position:absolute;left:0;right:0;top:62px;bottom:72px;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:6px 18px 18px}
+#pair{position:absolute;left:0;right:0;top:62px;bottom:0;overflow-y:auto;padding:10px 22px 30px}
+.card{background:#16161f;border-radius:20px;padding:20px;margin-bottom:16px}
+.card h2{margin:0 0 6px;font-size:18px}.card p{margin:0 0 14px;color:#aab;font-size:15px}
+.big{display:block;width:100%;height:56px;border-radius:16px;background:#FF4F6E;font-weight:700;font-size:17px}
+.big.sec{background:#2a2a36}.big:active{transform:scale(.98);opacity:.85}
+#code{width:100%;height:76px;border-radius:16px;border:2px solid #2d2d3a;background:#0f0f16;color:#fff;font-size:44px;font-weight:800;letter-spacing:22px;text-align:center;padding-left:22px;margin-bottom:12px;outline:none}
+#code:focus{border-color:#FF4F6E}
+.msg{min-height:22px;font-size:14px;color:#ff8a80;margin-top:10px}.msg.ok{color:#7CE3A1}
+.pane{display:none}.pane.on{display:block}
+/* pavé directionnel */
+.pad{position:relative;width:286px;height:286px;margin:18px auto 22px;border-radius:50%;background:radial-gradient(circle at 50% 40%,#23232f,#17171f);box-shadow:0 10px 30px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.06)}
+.pad button{position:absolute;display:flex;align-items:center;justify-content:center}
+.pad .ar{width:96px;height:96px;border-radius:50%}.pad .ar:active,.pad .ar.dn{background:rgba(255,255,255,.08)}
+.pad .ar svg{width:34px;height:34px;fill:#e8e8f0}
+.pad .u{left:95px;top:2px}.pad .d{left:95px;bottom:2px}.pad .l{left:2px;top:95px}.pad .r{right:2px;top:95px}
+.pad .ok{left:83px;top:83px;width:120px;height:120px;border-radius:50%;background:#2c2c3a;font-weight:800;font-size:22px;box-shadow:0 4px 14px rgba(0,0,0,.45)}
+.pad .ok:active,.pad .ok.dn{background:#FF4F6E}
+.row{display:flex;gap:12px;margin-bottom:14px}.row>button{flex:1;height:58px;border-radius:16px;background:#1d1d27;font-weight:600;font-size:15px;display:flex;align-items:center;justify-content:center;gap:8px}
+.row>button:active,.row>button.dn{background:#2c2c3a}.row svg{width:22px;height:22px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.cols{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:12px}
+.cols button{height:64px;border-radius:14px;background:#1d1d27;font-size:12.5px;font-weight:600;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px}
+.cols i{display:block;width:30px;height:9px;border-radius:5px}.cols button:active{background:#2c2c3a}
+.lnk{display:block;margin:18px auto 4px;color:#778;font-size:13px;text-decoration:underline}
+textarea,.in{width:100%;border-radius:14px;border:2px solid #2d2d3a;background:#0f0f16;color:#fff;padding:12px 14px;font-size:17px;outline:none}
+textarea{height:96px;resize:none}textarea:focus,.in:focus{border-color:#FF4F6E}
+.lab{font-size:13px;color:#99a;margin:4px 2px 8px;display:flex;justify-content:space-between;align-items:center}
+.sw{display:flex;align-items:center;gap:6px;font-size:13px;color:#ccd}
+.list{margin-top:12px}.it{display:flex;align-items:center;gap:12px;width:100%;padding:8px;border-radius:14px;text-align:left}
+.it:active{background:#1d1d27}.it .lo{width:64px;height:40px;border-radius:8px;background:#22222c center/contain no-repeat;flex:none}
+.it .po{width:48px;height:70px;border-radius:8px;background:#22222c center/cover no-repeat;flex:none}
+.it .n{font-weight:700;color:#FF8FA3;min-width:34px;font-size:15px}.it .tt{font-weight:600;font-size:15px}.it .mm{font-size:13px;color:#99a}
+.empty{color:#889;font-size:14px;padding:16px 4px}
+nav{position:fixed;left:0;right:0;bottom:0;height:72px;padding-bottom:env(safe-area-inset-bottom);display:flex;background:#121219;border-top:1px solid #1f1f2a}
+nav button{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:12px;color:#889}
+nav button svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}nav button.on{color:#FF4F6E}
+#toast{position:fixed;left:50%;bottom:88px;transform:translateX(-50%);background:#2a2a36;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;transition:opacity .25s;pointer-events:none;max-width:86%;text-align:center}
+#toast.on{opacity:1}
+</style></head>
+<body>
+<header><div class="lg">TV</div><h1>Sav TV</h1><span id="st" class="pill">…</span></header>
+
+<section id="pair" style="display:none">
+ <div class="card"><h2>1. Afficher le code</h2><p>La télé et ce téléphone doivent être sur le même Wi-Fi. Sav TV doit être ouvert sur la télé.</p>
+  <button class="big" id="dem">Afficher le code sur la télé</button><div class="msg" id="dmsg"></div></div>
+ <div class="card"><h2>2. Taper le code</h2><p>Le code à 4 chiffres s'affiche en haut à droite de la télé (et dans Réglages &gt; Télécommande sur téléphone).</p>
+  <input id="code" type="tel" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="one-time-code" placeholder="····">
+  <button class="big" id="pok">Connecter</button><div class="msg" id="pmsg"></div></div>
+</section>
+
+<main id="main" style="display:none">
+ <div class="pane on" id="p-rc">
+  <div class="pad">
+   <button class="ar u" data-k="up" aria-label="Haut"><svg viewBox="0 0 24 24"><path d="M12 6l7 9H5z"/></svg></button>
+   <button class="ar l" data-k="left" aria-label="Gauche"><svg viewBox="0 0 24 24"><path d="M6 12l9-7v14z"/></svg></button>
+   <button class="ok" data-k="ok">OK</button>
+   <button class="ar r" data-k="right" aria-label="Droite"><svg viewBox="0 0 24 24"><path d="M18 12l-9 7V5z"/></svg></button>
+   <button class="ar d" data-k="down" aria-label="Bas"><svg viewBox="0 0 24 24"><path d="M12 18l-7-9h14z"/></svg></button>
+  </div>
+  <div class="row"><button data-k="back"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>Retour</button>
+   <button data-k="play"><svg viewBox="0 0 24 24"><path d="M5 4l8 8-8 8z"/><path d="M16 5v14M20 5v14"/></svg>Lecture / pause</button></div>
+  <div class="cols"><button data-k="red"><i style="background:#e5484d"></i>Accueil</button><button data-k="green"><i style="background:#30a46c"></i>Twitch</button>
+   <button data-k="yellow"><i style="background:#f5d90a"></i>Chaînes</button><button data-k="blue"><i style="background:#3e63dd"></i>Réglages</button></div>
+  <button class="lnk" id="forget">Oublier ce téléphone</button>
+ </div>
+ <div class="pane" id="p-txt">
+  <div class="lab"><span>Texte vers le champ actif de la télé</span><label class="sw"><input type="checkbox" id="live" checked> en direct</label></div>
+  <textarea id="tx" placeholder="Écris ici : le texte apparaît sur la télé"></textarea>
+  <div class="row" style="margin-top:10px"><button id="txs">Envoyer</button><button data-k="del">⌫</button><button id="txc">Effacer</button><button data-k="ok">OK ⏎</button></div>
+  <div class="lab" style="margin-top:18px"><span>Recherche (films, chaînes, YouTube, Twitch, musique)</span></div>
+  <input class="in" id="sq" type="search" placeholder="Ex. : Astérix, TF1, squeezie" enterkeyhint="search">
+  <button class="big" id="sgo" style="margin-top:10px">Chercher sur la télé</button>
+ </div>
+ <div class="pane" id="p-ch">
+  <input class="in" id="cq" type="search" placeholder="Nom ou numéro de chaîne" enterkeyhint="go">
+  <div class="list" id="cl"><div class="empty">Chargement des chaînes…</div></div>
+ </div>
+ <div class="pane" id="p-fl">
+  <input class="in" id="fq" type="search" placeholder="Titre d'un film ou d'une série">
+  <div class="list" id="fl"><div class="empty">Chargement des films…</div></div>
+ </div>
+</main>
+
+<nav id="nav" style="display:none">
+ <button class="on" data-p="p-rc"><svg viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="3"/><circle cx="12" cy="9" r="2"/><path d="M12 15h.01M12 18h.01"/></svg>Télécommande</button>
+ <button data-p="p-txt"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>Texte</button>
+ <button data-p="p-ch"><svg viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="15" rx="2"/><path d="m17 2-5 5-5-5"/></svg>Chaînes</button>
+ <button data-p="p-fl"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M17 3v18M3 7.5h4M3 12h18M3 16.5h4M17 7.5h4M17 16.5h4"/></svg>Films</button>
+</nav>
+<div id="toast"></div>
+
+<script>
+/* Sav TV — télécommande sur téléphone : page servie par le relais (tv-relais/remote.py, route /remote).
+   ES5 (vieux téléphones Android des parents) ; le jeton du téléphone reste dans ce navigateur (localStorage). */
+(function(){
+'use strict';
+var TK='savtv_remote_tok',tok='',CH=null,FL=null,txT=0,stT=0;
+try{tok=localStorage.getItem(TK)||''}catch(e){}
+function $(i){return document.getElementById(i)}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return '&#'+c.charCodeAt(0)+';'})}
+function req(path,cb,raw){var x=new XMLHttpRequest();x.open('GET',path);x.timeout=12000;if(tok&&!raw)x.setRequestHeader('X-Remote-Token',tok);
+ x.onload=function(){var r=null;try{r=JSON.parse(x.responseText)}catch(e){}cb(x.status,r)};x.onerror=x.ontimeout=function(){cb(0,null)};x.send()}
+var tt;function toast(t){var e=$('toast');e.textContent=t;e.className='on';clearTimeout(tt);tt=setTimeout(function(){e.className=''},2200)}
+function buzz(){try{if(navigator.vibrate)navigator.vibrate(12)}catch(e){}}
+function stat(on,t){var s=$('st');s.className='pill '+(on?'on':'off');s.textContent=t}
+/* ---------- appairage ---------- */
+function showPair(){$('pair').style.display='block';$('main').style.display='none';$('nav').style.display='none';stat(false,'non appairé')}
+function showMain(){$('pair').style.display='none';$('main').style.display='block';$('nav').style.display='flex';etat()}
+function devName(){var u=navigator.userAgent;var m=u.match(/\(Linux; Android [^;]*; ([^;)]+?)(?: Build|\))/);if(m)return m[1];if(/iPhone/.test(u))return 'iPhone';if(/iPad/.test(u))return 'iPad';if(/Android/.test(u))return 'Android';return 'Téléphone'}
+$('dem').onclick=function(){buzz();$('dmsg').className='msg';$('dmsg').textContent='…';req('/remote/api/demande',function(s,r){
+ if(s==200&&r&&r.ok){$('dmsg').className='msg ok';$('dmsg').textContent='Code affiché sur la télé (en haut à droite).';$('code').focus()}
+ else $('dmsg').textContent=(r&&r.err)||'Le PC Sav TV ne répond pas.'},true)};
+function pairGo(){var c=$('code').value.replace(/\D/g,'');if(c.length!=4){$('pmsg').textContent='Le code a 4 chiffres.';return}
+ $('pmsg').className='msg';$('pmsg').textContent='…';req('/remote/api/appairer?code='+c+'&nom='+encodeURIComponent(devName()),function(s,r){
+  if(s==200&&r&&r.jeton){tok=r.jeton;try{localStorage.setItem(TK,tok)}catch(e){}$('code').value='';$('pmsg').textContent='';toast('Téléphone appairé');showMain()}
+  else{$('pmsg').textContent=(r&&r.err)||'Le PC Sav TV ne répond pas.';$('code').select&&$('code').select()}},true)}
+$('pok').onclick=pairGo;$('code').oninput=function(){var v=this.value.replace(/\D/g,'').slice(0,4);if(v!=this.value)this.value=v;if(v.length==4)pairGo()};
+$('forget').onclick=function(){if(!confirm('Oublier ce téléphone ? Il faudra le réappairer avec le code de la télé.'))return;req('/remote/api/oublier',function(){});tok='';try{localStorage.removeItem(TK)}catch(e){}showPair()};
+function etat(){clearTimeout(stT);if(!tok)return;req('/remote/api/etat',function(s,r){if(s==401){tok='';try{localStorage.removeItem(TK)}catch(e){}showPair();return}
+ if(s==200&&r)stat(r.tv,r.tv?'télé connectée':'télé hors ligne');else stat(false,'PC injoignable');stT=setTimeout(etat,15000)})}
+/* ---------- ordres ---------- */
+function send(c,cb){if(!tok){showPair();return}req('/remote/api/cmd?c='+encodeURIComponent(JSON.stringify(c)),function(s,r){
+ if(s==401){tok='';showPair();return}if(s==429){toast('Doucement : trop d\'appuis');return}
+ if(s!=200){toast((r&&r.err)||'Le PC Sav TV ne répond pas');stat(false,'PC injoignable');return}
+ if(r&&r.tv===false){stat(false,'télé hors ligne');toast('La télé n\'écoute pas : ouvre Sav TV sur la télé')}else stat(true,'télé connectée');cb&&cb(r)})}
+window.SAVREMOTE={send:send};
+function key(k){buzz();send({t:'k',k:k})}
+/* appui long sur les flèches : répétition (6 par seconde) */
+var rep=null;function stopRep(){if(rep){clearTimeout(rep.t);clearInterval(rep.i);if(rep.b)rep.b.className=rep.b.className.replace(' dn','');rep=null}}
+function bindKey(b){var k=b.getAttribute('data-k'),arrow=/^(up|down|left|right)$/.test(k),down=function(e){if(e&&e.cancelable)e.preventDefault();stopRep();key(k);b.className+=' dn';
+  rep={b:b};if(arrow)rep.t=setTimeout(function(){if(rep)rep.i=setInterval(function(){key(k)},160)},450)};
+ if(window.PointerEvent){b.addEventListener('pointerdown',down);b.addEventListener('pointerup',stopRep);b.addEventListener('pointerleave',stopRep);b.addEventListener('pointercancel',stopRep)}
+ else{b.addEventListener('touchstart',down);b.addEventListener('touchend',stopRep);b.addEventListener('touchcancel',stopRep);b.addEventListener('mousedown',down);b.addEventListener('mouseup',stopRep)}
+ b.addEventListener('contextmenu',function(e){e.preventDefault()})}
+var KB=document.querySelectorAll('[data-k]');for(var i=0;i<KB.length;i++)bindKey(KB[i]);
+document.addEventListener('visibilitychange',function(){stopRep();if(!document.hidden)etat()});
+/* ---------- texte et recherche ---------- */
+function sendTxt(){send({t:'txt',v:$('tx').value,m:'set'})}
+$('tx').oninput=function(){if(!$('live').checked)return;clearTimeout(txT);txT=setTimeout(sendTxt,280)};
+$('txs').onclick=function(){buzz();clearTimeout(txT);sendTxt()};
+$('txc').onclick=function(){buzz();$('tx').value='';send({t:'txt',v:'',m:'set'})};
+function sgo(){var q=$('sq').value.replace(/^\s+|\s+$/g,'');if(!q){$('sq').focus();return}buzz();send({t:'search',q:q},function(){toast('Recherche « '+q+' » sur la télé')});$('sq').blur()}
+$('sgo').onclick=sgo;$('sq').onkeydown=function(e){if(e.keyCode==13){e.preventDefault();sgo()}};
+/* ---------- chaînes ---------- */
+function img(u,w,h,m){return u?'/img?m='+(m||'contain')+'&w='+w+'&h='+h+'&u='+encodeURIComponent(u):''}
+function norm(s){s=String(s||'').toLowerCase();try{s=s.normalize('NFD').replace(/[\u0300-\u036f]/g,'')}catch(e){}return s}
+function loadCh(){if(CH)return drawCh();req('/chaines.json',function(s,r){CH=(s==200&&r&&r.list)||[];if(!CH.length)$('cl').innerHTML='<div class="empty">Liste des chaînes indisponible.</div>';else drawCh()},true)}
+function drawCh(){var q=norm($('cq').value.replace(/^\s+|\s+$/g,'')),L=[],i;
+ for(i=0;i<CH.length&&L.length<120;i++){var c=CH[i];if(!q||String(c.num)==q||(String(c.num).indexOf(q)==0&&/^\d+$/.test(q))||norm(c.n).indexOf(q)>=0)L.push(c)}
+ var h='';if(/^\d{1,4}$/.test(q)&&!L.some(function(c){return String(c.num)==q}))h+='<button class="it" data-n="'+q+'"><span class="lo"></span><span class="n">'+q+'</span><span class="tt">Aller à la chaîne '+q+'</span></button>';
+ for(i=0;i<L.length;i++){var c2=L[i],u=img(c2.l,128,80);h+='<button class="it" data-n="'+c2.num+'"><span class="lo" style="'+(u?'background-image:url(\''+u+'\')':'')+'"></span><span class="n">'+c2.num+'</span><span class="tt">'+esc(c2.n)+'</span></button>'}
+ $('cl').innerHTML=h||'<div class="empty">Aucune chaîne ne correspond.</div>'}
+$('cq').oninput=function(){if(CH)drawCh()};$('cq').onkeydown=function(e){if(e.keyCode==13){var q=$('cq').value.replace(/\D/g,'');if(q){e.preventDefault();goCh(+q)}}};
+function goCh(n){buzz();send({t:'ch',n:n},function(){toast('Chaîne '+n+' sur la télé')})}
+$('cl').onclick=function(e){var b=e.target;while(b&&b!==this&&!b.getAttribute('data-n'))b=b.parentNode;if(b&&b!==this)goCh(+b.getAttribute('data-n'))};
+/* ---------- films (Jellyfin du PC) ---------- */
+function loadFl(){if(FL)return drawFl();req('/jf/home.json',function(s,r){var L=[],seen={};
+ if(s==200&&r){['movies','series','latest'].forEach(function(k){(r[k]||[]).forEach(function(x){if(x&&x.id&&!seen[x.id]&&x.ty!='Episode'){seen[x.id]=1;L.push(x)}})})}
+ FL=L;if(!L.length)$('fl').innerHTML='<div class="empty">'+(s==200?'Aucun film dans la bibliothèque Jellyfin.':'Films du PC (Jellyfin) indisponibles.')+'</div>';else drawFl()},true)}
+function drawFl(){var q=norm($('fq').value.replace(/^\s+|\s+$/g,'')),h='',n=0;
+ for(var i=0;i<FL.length&&n<80;i++){var x=FL[i];if(q&&norm(x.t).indexOf(q)<0)continue;n++;var u=img(x.img,96,140,'cover');
+  h+='<button class="it" data-i="'+i+'"><span class="po" style="'+(u?'background-image:url(\''+u+'\')':'')+'"></span><span><div class="tt">'+esc(x.t)+'</div><div class="mm">'+esc([x.ty=='Series'?'Série':'Film',x.y,x.min&&x.ty!='Series'?x.min+' min':'',x.pct?x.pct+' % vu':''].filter(function(a){return a}).join(' · '))+'</div></span></button>'}
+ $('fl').innerHTML=h||'<div class="empty">Aucun titre ne correspond.</div>'}
+$('fq').oninput=function(){if(FL)drawFl()};
+$('fl').onclick=function(e){var b=e.target;while(b&&b!==this&&!b.getAttribute('data-i'))b=b.parentNode;if(!b||b===this)return;var x=FL[+b.getAttribute('data-i')];
+ var y={};['id','t','ty','y','g','min','nep','img','th','bd','pct','pos'].forEach(function(k){if(x[k]!=null)y[k]=x[k]});buzz();
+ send({t:'jf',x:y,p:1},function(){toast((x.ty=='Series'?'Fiche de « ':'Lecture de « ')+x.t+' » sur la télé')})};
+/* ---------- onglets ---------- */
+var NB=$('nav').getElementsByTagName('button');
+function tab(p){for(var i=0;i<NB.length;i++){var on=NB[i].getAttribute('data-p')==p;NB[i].className=on?'on':'';$(NB[i].getAttribute('data-p')).className='pane'+(on?' on':'')}
+ if(p=='p-ch')loadCh();if(p=='p-fl')loadFl();$('main').scrollTop=0}
+for(var j=0;j<NB.length;j++)NB[j].onclick=function(){tab(this.getAttribute('data-p'))};
+window.SAVREMOTE.tab=tab;
+if(tok)showMain();else showPair();
+})();
+</script>
+</body></html>

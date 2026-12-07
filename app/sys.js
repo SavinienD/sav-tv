@@ -32,6 +32,7 @@ function setRows(){var T0=S.st||{},R=[];
   I('Réglages Samsung','settings',function(){key('KEY_MENU','Réglages Samsung')}),I('Éteindre','power',function(){st('switch/off','Extinction')})]});
  if(window.SAVTV_PLATFORM=='androidtv'){R=[];R.push({kind:'tile',t:'Sav TV',items:[I('Serveur Sav TV','server',function(){try{SAVTV_ANDROID.settings()}catch(e){UI.toast('Indisponible',2000)}}),I('Infos réseau','info',netinfo)]})}
  if(window.FOYER)R.unshift(FOYER.setRow(I));
+ if(window.AIDE)R.unshift(AIDE.row(I));
  return R}
 function loadApps(cb){S.apps=[];try{tizen.application.getAppsInfo(function(L){var seen={};L.forEach(function(a){if(a.show===false||HIDE.test(a.id)||!a.name||seen[a.name])return;seen[a.name]=1;S.apps.push({id:a.id,name:a.name,iconPath:a.iconPath})});
  S.apps.sort(function(a,b){var P=['Netflix','TizenTube','YouTube','Prime','Apple','ARTE'];function p(x){for(var i=0;i<P.length;i++)if(x.name.indexOf(P[i])>=0)return i;return 99}return p(a)-p(b)||a.name.localeCompare(b.name)});cb();try{if(window.ATV&&ATV.on&&ATV.S.data&&ATV.render)ATV.render()}catch(e){}},function(){cb()})}catch(e){cb()}}

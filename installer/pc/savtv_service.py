@@ -1,4 +1,4 @@
-"""Sav TV — service Windows (lancé par WinSW sous le compte LocalSystem).
+r"""Sav TV — service Windows (lancé par WinSW sous le compte LocalSystem).
 1. lit %ProgramData%\SavTV\config.json (créé avec des valeurs par défaut au besoin) ;
 2. prépare l'environnement du relais : SAVTV_PORT, SAVTV_APP, SAVTV_HOST (IP du PC), SAVTV_TV_MAC, PATH (bin : ffmpeg, deno, yt-dlp, streamlink) ;
 3. découverte réseau (mDNS « savtv.local », SSDP), Jellyfin (assistant automatique), surveillance de santé ;

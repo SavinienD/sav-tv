@@ -838,7 +838,7 @@ def is_tv(ip):  # garde-fou de tv_deploy : seule la Samsung compte comme « tél
     return ip == TVIPC['ip']
 class Srv(ThreadingHTTPServer):  # pas de socket.getfqdn() (DNS lent : jusqu'à 56 s sans écouter)
     daemon_threads = True
-    allow_reuse_address = False  # Windows : SO_REUSEADDR laisserait 2 relais se lier au même port
+    allow_reuse_address = os.name != 'nt'  # Windows : SO_REUSEADDR = 2 relais sur le même port ; Linux : nécessaire après restart (TIME_WAIT)
     def server_bind(self):
         import socketserver; socketserver.TCPServer.server_bind(self); self.server_name = 'savtv'; self.server_port = self.server_address[1]
 def up():

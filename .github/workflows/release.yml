@@ -1,0 +1,115 @@
+name: release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: version
+        run: |
+          $v = (Get-Content VERSION -Raw).Trim()
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$v") { throw "le tag $env:GITHUB_REF_NAME ne correspond pas a VERSION ($v)" }
+          $p = $v.Split('.'); $code = [int]$p[0] * 10000 + [int]$p[1] * 100 + [int]$p[2]
+          "VERSION=$v" >> $env:GITHUB_ENV
+          "VERSION_CODE=$code" >> $env:GITHUB_ENV
+          python --version
+
+      - name: secrets
+        run: |
+          $gl = '8.30.1'
+          Invoke-WebRequest "https://github.com/gitleaks/gitleaks/releases/download/v$gl/gitleaks_${gl}_windows_x64.zip" -OutFile gl.zip
+          Expand-Archive gl.zip -DestinationPath gl
+          .\gl\gitleaks.exe git . --no-banner --redact
+          if ($LASTEXITCODE) { throw 'gitleaks a trouve quelque chose' }
+          Remove-Item gl, gl.zip -Recurse -Force
+          python tools/sync.py --check
+          if ($LASTEXITCODE) { throw 'motif interdit dans le depot' }
+
+      - name: tests
+        run: python -m unittest discover -s pc -p "test_*.py" -v
+
+      - name: tv packages
+        run: python tools/build.py --web --wgt --ipk --update
+
+      - name: android signing
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if (-not $env:KS) { Write-Output 'pas de cle de signature : APK signe en debug'; exit 0 }
+          $d = Join-Path $env:RUNNER_TEMP 'sign'; New-Item -ItemType Directory -Force $d | Out-Null
+          [IO.File]::WriteAllBytes("$d\release.jks", [Convert]::FromBase64String($env:KS))
+          $ks = "$d\release.jks".Replace('\', '/')
+          "storeFile=$ks`nstorePassword=$env:KS_PASS`nkeyAlias=$env:KEY_ALIAS`nkeyPassword=$env:KEY_PASS" | Set-Content -Encoding ascii "$d\signing.properties"
+          "SAVTV_SIGNING=$d\signing.properties" >> $env:GITHUB_ENV
+
+      - name: apk
+        working-directory: android
+        run: |
+          $env:JAVA_HOME = $env:JAVA_HOME_17_X64
+          $task = if (Select-String -Path app\build.gradle -Pattern 'create\("public"\)' -Quiet) { 'assemblePublicRelease' } else { 'assembleRelease' }
+          .\gradlew.bat --no-daemon --console=plain $task "-PsavtvVersion=$env:VERSION" "-PsavtvVersionCode=$env:VERSION_CODE"
+          if ($LASTEXITCODE) { throw "echec gradle ($LASTEXITCODE)" }
+          $apk = Get-ChildItem "$env:LOCALAPPDATA\savtv-android-build\app\outputs\apk" -Recurse -Filter *.apk | Where-Object { $_.FullName -notmatch 'perso' -and $_.FullName -match 'release' } | Select-Object -First 1
+          Copy-Item $apk.FullName "..\dist\SavTV-androidtv-$env:VERSION.apk"
+
+      - name: installer
+        continue-on-error: true
+        run: |
+          if (-not (Test-Path installer\build.py)) { Write-Output "pas encore d'installeur"; exit 0 }
+          $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          python tools/fetch_deps.py --dest installer/cache
+          if ($LASTEXITCODE) { throw 'dependances introuvables' }
+          python tools/build.py --stage-pc
+          New-Item -ItemType Directory -Force _src | Out-Null
+          Copy-Item server _src\tv-relais -Recurse -Force
+          Copy-Item server\seed\* _src\tv-relais\ -Force
+          $env:SAVTV_SRC_APP = (Resolve-Path app).Path
+          $env:SAVTV_SRC_RELAIS = (Resolve-Path _src\tv-relais).Path
+          $env:SAVTV_ISCC = $iscc
+          python installer/build.py --version $env:VERSION
+          if ($LASTEXITCODE) { throw "echec de l'installeur ($LASTEXITCODE)" }
+          Copy-Item installer\dist\SavTV-Setup-$env:VERSION.exe dist\
+
+      - name: checksums
+        run: python tools/build.py --sums
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: savtv-${{ env.VERSION }}
+          path: dist/*
+          retention-days: 14
+
+      - name: release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python tools/notes.py $env:VERSION | Set-Content -Encoding utf8 notes.md
+          $opts = @('--title', "Sav TV $env:VERSION", '--notes-file', 'notes.md')
+          if ((python tools/notes.py --pre $env:VERSION) -eq 'oui') { $opts += '--prerelease' }
+          gh release create $env:GITHUB_REF_NAME (Get-ChildItem dist -File).FullName @opts

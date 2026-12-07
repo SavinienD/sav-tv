@@ -133,12 +133,12 @@ class UpdaterTest(unittest.TestCase):
 
     def test_teles_module(self):
         pk = os.path.join(self.data, 'pc', 'savtv_tvsetup'); os.makedirs(pk)
-        with open(os.path.join(pk, '__init__.py'), 'w') as f: f.write('')
-        with open(os.path.join(pk, 'common.py'), 'w') as f:
+        with open(os.path.join(pk, '__init__.py'), 'w', encoding='utf-8') as f: f.write('')
+        with open(os.path.join(pk, 'common.py'), 'w', encoding='utf-8') as f:
             f.write("def load_state(): return {'a': {'name': 'Salon', 'ip': '1'}, 'b': {'name': 'Chambre', 'ip': '2'}, 'c': {'name': 'Perso', 'ip': '3'}}\n"
                     "def is_protected(tv): return tv['ip'] == '3'\n"
                     "def null_reporter(ev): pass\n")
-        with open(os.path.join(pk, 'installer.py'), 'w') as f:
+        with open(os.path.join(pk, 'installer.py'), 'w', encoding='utf-8') as f:
             f.write("def install(tv, report=None):\n    if tv['ip'] == '2': raise OSError('éteinte')\n    return {'status': 'ok'}\n")
         self.assertEqual(su.tv_hook_default(self.data), {'Salon': 'ok', 'Chambre': 'en_attente', 'Perso': 'ignorée'})
 

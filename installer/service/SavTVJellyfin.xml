@@ -1,0 +1,18 @@
+<service>
+  <id>SavTVJellyfin</id>
+  <name>Sav TV - Jellyfin</name>
+  <description>Bibliothèque de vidéos du PC pour Sav TV (Jellyfin, accessible seulement depuis ce PC).</description>
+  <executable>%BASE%\..\jellyfin\jellyfin.exe</executable>
+  <arguments>--service --datadir "%ProgramData%\SavTV\jellyfin\data" --cachedir "%ProgramData%\SavTV\jellyfin\cache" --logdir "%ProgramData%\SavTV\jellyfin\log" --webdir "%BASE%\..\jellyfin\jellyfin-web" --ffmpeg "%BASE%\..\jellyfin\ffmpeg.exe"</arguments>
+  <workingdirectory>%BASE%\..\jellyfin</workingdirectory>
+  <env name="JELLYFIN_LOG_DIR" value="%ProgramData%\SavTV\jellyfin\log"/>
+  <startmode>Automatic</startmode>
+  <depend>Tcpip</depend>
+  <onfailure action="restart" delay="10 sec"/>
+  <onfailure action="restart" delay="30 sec"/>
+  <onfailure action="restart" delay="120 sec"/>
+  <resetfailure>1 hour</resetfailure>
+  <stoptimeout>30 sec</stoptimeout>
+  <logpath>%ProgramData%\SavTV\logs</logpath>
+  <log mode="roll-by-size"><sizeThreshold>4096</sizeThreshold><keepFiles>3</keepFiles></log>
+</service>

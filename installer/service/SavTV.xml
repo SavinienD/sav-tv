@@ -1,0 +1,21 @@
+<service>
+  <id>SavTV</id>
+  <name>Sav TV</name>
+  <description>Serveur Sav TV pour la télé : chaînes, YouTube, Twitch, vidéos du PC (http://localhost:8899/admin).</description>
+  <executable>%BASE%\..\python\python.exe</executable>
+  <arguments>-X utf8 "%ProgramData%\SavTV\pc\savtv_service.py"</arguments>
+  <workingdirectory>%ProgramData%\SavTV</workingdirectory>
+  <env name="SAVTV_HOME" value="%BASE%\.."/>
+  <env name="SAVTV_DATA" value="%ProgramData%\SavTV"/>
+  <env name="PYTHONUNBUFFERED" value="1"/>
+  <env name="PYTHONDONTWRITEBYTECODE" value="1"/>
+  <startmode>Automatic</startmode>
+  <depend>Tcpip</depend>
+  <onfailure action="restart" delay="5 sec"/>
+  <onfailure action="restart" delay="15 sec"/>
+  <onfailure action="restart" delay="60 sec"/>
+  <resetfailure>1 hour</resetfailure>
+  <stoptimeout>15 sec</stoptimeout>
+  <logpath>%ProgramData%\SavTV\logs</logpath>
+  <log mode="roll-by-size"><sizeThreshold>4096</sizeThreshold><keepFiles>3</keepFiles></log>
+</service>

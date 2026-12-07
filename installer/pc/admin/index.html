@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>Sav TV</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="favicon.ico"><link rel="stylesheet" href="admin.css"></head>
+<body>
+<header>
+  <img class="logo" src="logo256.png" alt="">
+  <div class="ttl"><h1>Sav TV</h1><div class="sub">Le serveur de la télé, sur ce PC</div></div>
+  <div id="pill" class="pill wait"><span class="dot"></span><span id="pilltxt">Connexion…</span></div>
+</header>
+<main>
+  <section class="card hero">
+    <h2>Sur la télé</h2>
+    <p class="big">Ouvrez <b>Sav TV</b> sur la télé. Si elle demande l'adresse du PC, tapez :</p>
+    <div class="addr" id="addr">…</div>
+    <p class="muted" id="addr2"></p>
+    <p class="muted small">Le PC doit rester allumé (la mise en veille coupe la télé). Sav TV démarre tout seul avec Windows.</p>
+    <h3>Télés qui utilisent Sav TV</h3>
+    <ul class="list" id="tvseen"><li class="muted">Aucune pour l'instant.</li></ul>
+  </section>
+
+  <section class="card">
+    <div class="row"><h2>Mes vidéos</h2><span class="grow"></span>
+      <button class="ghost" id="btnscan">Actualiser</button><button id="btnadd">Ajouter un dossier…</button></div>
+    <p class="muted">Les vidéos de ces dossiers apparaissent sur la télé dans « Films et séries ». Les nouveaux fichiers sont ajoutés tout seuls.</p>
+    <ul class="list" id="folders"><li class="muted">Chargement…</li></ul>
+    <p class="muted small" id="counts"></p>
+  </section>
+
+  <section class="card" id="plug-tv"><h2>Installer Sav TV sur une télé</h2><div class="pbody"><p class="muted">Module en préparation.</p></div></section>
+  <section class="card" id="plug-accounts"><h2>Comptes Twitch et YouTube</h2><div class="pbody"><p class="muted">Module en préparation.</p></div></section>
+  <section class="card" id="plug-update"><h2>Mises à jour</h2><div class="pbody"><p class="muted" id="tools"></p></div></section>
+
+  <section class="card">
+    <details><summary><h2>Diagnostic</h2></summary>
+      <div class="kv" id="diag"></div>
+      <div class="row"><button class="ghost" id="btnlogs">Afficher le journal</button></div>
+      <pre id="logs" hidden></pre>
+    </details>
+  </section>
+  <footer id="foot"></footer>
+</main>
+
+<div class="modal" id="picker" hidden>
+  <div class="sheet">
+    <div class="row"><h2>Choisir un dossier de vidéos</h2><span class="grow"></span><button class="ghost" id="pkclose">Annuler</button></div>
+    <div class="crumb" id="pkpath"></div>
+    <ul class="list dirs" id="pkdirs"></ul>
+    <div class="row foot">
+      <span class="muted" id="pkinfo"></span><span class="grow"></span>
+      <label>Contenu <select id="pktype"><option value="movies">Films et vidéos</option><option value="tvshows">Séries (un dossier par série)</option></select></label>
+      <button id="pkok" disabled>Choisir ce dossier</button>
+    </div>
+  </div>
+</div>
+<div id="toast" hidden></div>
+<script src="admin.js"></script>
+</body></html>

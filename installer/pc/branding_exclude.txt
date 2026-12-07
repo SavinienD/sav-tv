@@ -1,0 +1,4 @@
+config.json
+jetons.json
+profil.json
+jellyfin_key.json

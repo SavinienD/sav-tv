@@ -1,35 +1,48 @@
-"""Construit l'installeur Windows Sav TV : python build.py [--version 1.0.0] [--no-compile]
-Étapes : runtime (Python embarqué + paquets, lanceurs, deno) -> copie filtrée de tv-relais / tv-iptv (sans secrets ni caches perso)
--> correctifs de portabilité (idempotents) -> contrôle anti-secrets -> ISCC (Inno Setup 6) -> dist/SavTV-Setup-<version>.exe."""
+r"""Construit l'installeur Windows Sav TV : python build.py [--version 1.0.0] [--no-compile] [--skip-runtime] [--test]
+Étapes : runtime (Python embarqué + paquets, lanceurs, deno) -> copie filtrée de tv-relais / tv-iptv / savtv_tvsetup (sans secrets ni caches perso)
+-> logo neutre -> correctifs locaux (build.local.json, facultatif) -> contrôle anti-secrets -> ISCC (Inno Setup 6) -> dist/SavTV-Setup-<version>.exe.
+--test : variante sans droits admin (dossiers dans %LOCALAPPDATA%\SavTVTest, sans services ni pare-feu, compression rapide) pour tester install/désinstallation.
+Fichier local NON versionné build.local.json (facultatif) : {"patches": [[fichier, ancien, nouveau, marqueur]...], "allowed": [[chemin, motif]...],
+"personal_regex": "..."} : correctifs et motifs propres à une machine (le dépôt public n'en a pas besoin)."""
 import argparse, hashlib, json, os, re, shutil, subprocess, sys, time, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(HERE, 'cache'); STAGE = os.path.join(HERE, 'build', 'stage'); RT = os.path.join(STAGE, 'runtime'); DATA = os.path.join(STAGE, 'data')
-SEED = os.path.join(STAGE, 'seed'); DIST = os.path.join(HERE, 'dist')
+SEED = os.path.join(STAGE, 'seed'); DIST = os.path.join(HERE, 'dist'); BRAND = os.path.join(STAGE, 'brand')
 SRC_RELAIS = os.environ.get('SAVTV_SRC_RELAIS', os.path.join(os.path.dirname(HERE), 'tv-relais'))
 SRC_APP = os.environ.get('SAVTV_SRC_APP', os.path.join(os.path.dirname(HERE), 'tv-iptv'))
+SRC_TVSETUP = os.environ.get('SAVTV_SRC_TVSETUP', os.path.join(os.path.dirname(HERE), 'savtv-tvsetup'))          # dossier qui contient savtv_tvsetup/, tools/adb/, build/*.apk
+SRC_BRANDING = os.environ.get('SAVTV_BRANDING', os.path.join(os.path.dirname(HERE), 'savtv-repo', 'branding'))    # logo_neutre.png, picto_neutre.png
 JELLYFIN_DIR = os.environ.get('SAVTV_JELLYFIN_DIR', os.path.join(CACHE, 'jellyfin'))       # dossier « jellyfin » du zip officiel Windows
 DENO_EXE = os.environ.get('SAVTV_DENO_EXE', os.path.join(CACHE, 'deno.exe'))
 ISCC = os.environ.get('SAVTV_ISCC', os.path.join(os.environ.get('LOCALAPPDATA', ''), 'Programs', 'InnoSetup6', 'ISCC.exe'))
 PY_EMBED = 'python-3.12.10-embed-amd64.zip'
-PACKAGES = ['yt-dlp[default]', 'yt-dlp-ejs', 'streamlink', 'pillow', 'websocket-client', 'requests']
+RUNTIME_ID = 'R1'      # à changer quand le runtime change (Python, paquets, Jellyfin) : savtv_update relance alors l'installeur complet
+PACKAGES = ['yt-dlp[default]', 'yt-dlp-ejs', 'streamlink', 'pillow', 'websocket-client', 'requests',
+            'cryptography', 'paramiko==3.5.1', 'pynacl', 'bcrypt']          # paramiko 3.5 : les vieilles LG n'acceptent que ssh-rsa
 
 # ---- relais : ce qui part chez les gens
 RELAIS_SKIP_DIRS = {'out', 'imgcache', '__pycache__', '_srch_tmp', 'logs', '.cache', 'tests'}
-RELAIS_SKIP_FILES = {'install_tv.py', 'tv_deploy.py', 'vol_watch.py', 'jf_ensure.py', 'jf_hooks.py'}          # outils propres au PC de Savinien
+RELAIS_SKIP_FILES = {'install_tv.py', 'tv_deploy.py', 'vol_watch.py', 'jf_ensure.py'}          # outils propres au PC de Savinien
 RELAIS_SKIP_RE = re.compile(r'(_wait\d*\.py|_hooks\.py|\.log|\.ts|\.bak.*|\.tmp|\.txt|\.csv|\.env|\.pem|\.key)$', re.I)
 RELAIS_PRIVATE = {'jellyfin_key.json', 'a_voir.json', 'ytv_cache.json', 'yt_favs.json', 'vol_watch.json', 'tv_token.txt', 'tv_ip.txt', 'auto_return.txt',
-                  'installed_at.txt', 'home_cache.json'}
+                  'installed_at.txt', 'home_cache.json', 'profil.json', 'jetons.json'}
 RELAIS_CODE_DATA = {'chaines_base.json', 'ytv_jsc.js'}                      # données livrées avec le code (écrasées à chaque mise à jour)
 RELAIS_SEED = {'chaines.json', 'epg.json', 'colors.json'}                  # caches publics : seulement à la 1re installation
 APP_SKIP_DIRS = {'android', 'tests', '__pycache__', 'node_modules', '.git', '.buildResult', '.sign'}
 APP_SKIP_RE = re.compile(r'(\.bak.*|\.tmp|\.wgt|\.py|\.md|signature\d*\.xml|author-signature\.xml|\.manifest\.tmp|\.log)$', re.I)
-
-# ---- correctifs de portabilité appliqués à la copie (sans effet si le relais les a déjà)
-PATCHES = []   # sources déjà nettoyées par tools/sync.py
+APP_SKIP_NAMES = {'logo_source.png'}                                       # source du logo perso
+TVSETUP_SKIP_DIRS = {'__pycache__', 'tests', 'build'}
+SECRET_OK = ('data\\pc\\tvdeploy\\savtv_tvsetup\\tizen\\sdk\\',)            # certificats PUBLICS du SDK Tizen (clé de la CA « developer » publiée par Samsung)
 
 
 def log(*a): print('[build]', *a, flush=True)
+
+
+def local_cfg():
+    p = os.path.join(HERE, 'build.local.json')
+    try: return json.load(open(p, encoding='utf-8'))
+    except FileNotFoundError: return {}
 
 
 def sha256(p):
@@ -63,7 +76,7 @@ def stage_runtime():
         subprocess.run([os.path.join(py, 'python.exe'), os.path.join(CACHE, 'get-pip.py'), '--no-warn-script-location'], check=True, stdin=subprocess.DEVNULL)
     subprocess.run([os.path.join(py, 'python.exe'), '-m', 'pip', 'install', '-q', '--disable-pip-version-check', '--no-warn-script-location'] + PACKAGES,
                    check=True, stdin=subprocess.DEVNULL)
-    shutil.rmtree(os.path.join(py, 'Scripts'), ignore_errors=True)   # lanceurs pip liés au chemin de construction : on passe par python -m / bin\\
+    shutil.rmtree(os.path.join(py, 'Scripts'), ignore_errors=True)   # lanceurs pip liés au chemin de construction : on passe par python -m / bin\
     for root, dirs, files in os.walk(py):                 # pas de caches compilés de la machine de construction
         for d in [d for d in dirs if d == '__pycache__']: shutil.rmtree(os.path.join(root, d), ignore_errors=True)
     b = os.path.join(RT, 'bin'); os.makedirs(b, exist_ok=True)
@@ -71,16 +84,48 @@ def stage_runtime():
     copy_if_changed(DENO_EXE, os.path.join(b, 'deno.exe'))
     sv = os.path.join(RT, 'service'); os.makedirs(sv, exist_ok=True)
     for n in ('SavTV', 'SavTVJellyfin'):
-        shutil.copy2(os.path.join(CACHE, 'WinSW.NET461.exe'), os.path.join(sv, n + '.exe'))
+        copy_if_changed(os.path.join(CACHE, 'WinSW.NET461.exe'), os.path.join(sv, n + '.exe'))
         shutil.copy2(os.path.join(HERE, 'service', n + '.xml'), os.path.join(sv, n + '.xml'))
-    shutil.copy2(os.path.join(HERE, 'installer', 'savtv.ico'), os.path.join(RT, 'savtv.ico'))
+
+
+def stage_brand():
+    r"""Logo NEUTRE partout (aucun visage dans ce qui est publié). Le logo perso n'arrive que par %ProgramData%\SavTV\branding_local\."""
+    from PIL import Image
+    shutil.rmtree(BRAND, ignore_errors=True); os.makedirs(BRAND)
+    icon = Image.open(os.path.join(SRC_BRANDING, 'logo_neutre.png')).convert('RGB')
+    picto = Image.open(os.path.join(SRC_BRANDING, 'picto_neutre.png')).convert('RGB')
+    sq = lambda n, src=icon: src.resize((n, n), Image.LANCZOS)
+    sizes = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
+    sq(256, picto).save(os.path.join(BRAND, 'savtv.ico'), sizes=sizes)
+    side = Image.new('RGB', (164, 314), (14, 14, 20)); side.paste(sq(140), (12, 87)); side.save(os.path.join(BRAND, 'wizard_side.bmp'))
+    sq(58).save(os.path.join(BRAND, 'wizard_small.bmp'))
+    shutil.copy2(os.path.join(BRAND, 'savtv.ico'), os.path.join(RT, 'savtv.ico'))
+    adm = os.path.join(DATA, 'pc', 'admin')
+    sq(512).save(os.path.join(adm, 'logo.png'), optimize=True); sq(256).save(os.path.join(adm, 'logo256.png'), optimize=True)
+    shutil.copy2(os.path.join(BRAND, 'savtv.ico'), os.path.join(adm, 'favicon.ico'))
+    app = os.path.join(DATA, 'tv-iptv')
+    sq(512).save(os.path.join(app, 'icon.png'), optimize=True)
+    if os.path.isdir(os.path.join(app, 'assets')):
+        sp = Image.new('RGB', (640, 529), (14, 14, 20)); sp.paste(sq(529), ((640 - 529) // 2, 0)); sp.save(os.path.join(app, 'assets', 'splash_logo.jpg'), quality=92)
 
 
 def stage_data(version):
     for d in (DATA, SEED): shutil.rmtree(d, ignore_errors=True)
-    # pc (service, page admin, extensions)
-    copytree_filtered(os.path.join(HERE, 'pc'), os.path.join(DATA, 'pc'), {'__pycache__'}, lambda rel, f: not f.endswith(('.pyc', '.tmp')))
+    # pc (service, page admin, extensions, mise à jour)
+    copytree_filtered(os.path.join(HERE, 'pc'), os.path.join(DATA, 'pc'), {'__pycache__', 'pkg'}, lambda rel, f: not f.endswith(('.pyc', '.tmp')))
     open(os.path.join(DATA, 'pc', 'version.txt'), 'w').write(version + '\n')
+    open(os.path.join(DATA, 'pc', 'runtime.txt'), 'w').write(RUNTIME_ID + '\n')
+    # module « installer Sav TV sur la télé » (savtv_tvdeploy) + adb + APK public
+    n = copytree_filtered(os.path.join(SRC_TVSETUP, 'savtv_tvsetup'), os.path.join(DATA, 'pc', 'tvdeploy', 'savtv_tvsetup'), TVSETUP_SKIP_DIRS,
+                          lambda rel, f: not f.endswith(('.pyc', '.tmp', '.log')) and f != 'protected.json')
+    log('tvdeploy', n, 'fichiers')
+    adb = os.path.join(SRC_TVSETUP, 'tools', 'adb')
+    copytree_filtered(adb, os.path.join(DATA, 'pc', 'tools', 'adb'), set(), lambda rel, f: f.lower().endswith(('.exe', '.dll', '.txt', '.properties')))
+    apks = sorted((f for f in os.listdir(os.path.join(SRC_TVSETUP, 'build')) if re.fullmatch(r'SavTV_[\d.]+\.apk', f)),
+                  key=lambda f: [int(x) for x in re.findall(r'\d+', f)])
+    if apks:
+        os.makedirs(os.path.join(DATA, 'apk'), exist_ok=True); shutil.copy2(os.path.join(SRC_TVSETUP, 'build', apks[-1]), os.path.join(DATA, 'apk', apks[-1])); log('apk', apks[-1])
+    else: log('ATTENTION : aucun APK Android public trouvé')
     # relais
     def keep_relais(rel, f):
         if os.sep in rel:                                  # sous-dossiers : seulement les pages du PC (tv-relais/pc : foyer.html…)
@@ -95,13 +140,13 @@ def stage_data(version):
         if os.path.isfile(os.path.join(SRC_RELAIS, f)): shutil.copy2(os.path.join(SRC_RELAIS, f), os.path.join(SEED, 'tv-relais', f))
     log('relais', n, 'fichiers')
     # appli web
-    n = copytree_filtered(SRC_APP, os.path.join(DATA, 'tv-iptv'), APP_SKIP_DIRS, lambda rel, f: not APP_SKIP_RE.search(f))
+    n = copytree_filtered(SRC_APP, os.path.join(DATA, 'tv-iptv'), APP_SKIP_DIRS, lambda rel, f: not APP_SKIP_RE.search(f) and f not in APP_SKIP_NAMES)
     log('appli web', n, 'fichiers')
-    # correctifs
-    for fn, old, new, marker in PATCHES:
+    # correctifs propres à la machine (build.local.json) : sans effet s'ils sont déjà dans le code ou si le motif a disparu
+    for fn, old, new, marker in local_cfg().get('patches', []):
         p = os.path.join(DATA, 'tv-relais', fn); s = open(p, encoding='utf-8').read()
         if marker in s: log('correctif déjà présent :', marker); continue
-        if s.count(old) != 1: sys.exit('correctif introuvable (le relais a changé) : %s / %r' % (fn, old[:60]))
+        if s.count(old) != 1: log('AVERTISSEMENT correctif sans objet (motif absent) :', fn, marker); continue
         open(p, 'w', encoding='utf-8', newline='').write(s.replace(old, new)); log('correctif appliqué :', marker)
     r = subprocess.run([os.path.join(RT, 'python', 'python.exe'), '-c', 'import ast,sys,glob\nfor f in glob.glob(sys.argv[1]+"/*.py"): ast.parse(open(f,encoding="utf-8").read(), f)',
                         os.path.join(DATA, 'tv-relais')], capture_output=True, text=True)
@@ -111,8 +156,9 @@ def stage_data(version):
 def secret_values():
     """Valeurs sensibles connues sur la machine de construction (lues en mémoire, jamais affichées)."""
     vals = set()
-    home = os.path.expanduser('~')
-    for p in [os.path.join(SRC_RELAIS, 'jellyfin_key.json'), os.path.join(SRC_RELAIS, 'tv_token.txt')]:
+    home = os.path.expanduser('~'); pd = os.path.join(os.environ.get('ProgramData', r'C:\ProgramData'), 'SavTV')
+    for p in [os.path.join(SRC_RELAIS, 'jellyfin_key.json'), os.path.join(SRC_RELAIS, 'tv_token.txt'), os.path.join(pd, 'jellyfin_key.json'),
+              os.path.join(pd, 'accounts', 'jetons.json')]:
         try:
             s = open(p, encoding='utf-8').read()
             vals |= set(re.findall(r'[A-Za-z0-9_\-]{20,}', s))
@@ -130,44 +176,61 @@ def secret_values():
     return {v for v in vals if len(v) >= 12}
 
 
+def perso_images():
+    """Empreintes des images perso (logo du couple) : aucune ne doit être dans le paquet."""
+    out = set()
+    for p in (os.path.join(SRC_APP, 'icon.png'), os.path.join(SRC_APP, 'assets', 'logo_source.png'), os.path.join(SRC_APP, 'assets', 'splash_logo.jpg')):
+        if os.path.isfile(p): out.add(sha256(p))
+    bl = os.path.join(HERE, 'branding_local')
+    for dp, dn, fn in os.walk(bl):
+        for f in fn: out.add(sha256(os.path.join(dp, f)))
+    return out
+
+
 def secret_scan():
-    vals = secret_values(); hits = []
-    pat = re.compile(os.environ.get('SAVTV_PERSO_RE') or r'-----BEGIN [A-Z ]*PRIVATE KEY', re.I)
-    for root in (DATA, SEED):
+    vals = secret_values(); hits = []; imgs = perso_images()
+    perso = local_cfg().get('personal_regex')
+    pat = re.compile(r'(-----BEGIN [A-Z ]*PRIVATE KEY' + ('|' + perso if perso else '') + ')', re.I)
+    for root in (DATA, SEED, BRAND):
         for dp, dn, fn in os.walk(root):
             for f in fn:
-                p = os.path.join(dp, f)
+                p = os.path.join(dp, f); rel = os.path.relpath(p, STAGE)
+                if f.lower().endswith(('.png', '.jpg', '.jpeg', '.ico', '.bmp')) and sha256(p) in imgs: hits.append((rel, 'IMAGE PERSO')); continue
                 if os.path.getsize(p) > 5_000_000: continue
                 s = open(p, 'rb').read().decode('utf-8', 'ignore')
                 for v in vals:
-                    if v in s: hits.append((os.path.relpath(p, STAGE), 'SECRET (valeur connue)'))
-                for m in pat.finditer(s): hits.append((os.path.relpath(p, STAGE), m.group(0)))
+                    if v in s: hits.append((rel, 'SECRET (valeur connue)'))
+                for m in pat.finditer(s):
+                    if not rel.startswith(SECRET_OK): hits.append((rel, m.group(0)))
     return hits, len(vals)
 
 
-def compile_iss(version):
+def compile_iss(version, test=False):
     os.makedirs(DIST, exist_ok=True)
-    cmd = [ISCC, '/Q', '/DAppVer=' + version, '/DStage=' + STAGE, '/DJellyfin=' + JELLYFIN_DIR, '/O' + DIST, os.path.join(HERE, 'installer', 'SavTV.iss')]
+    cmd = [ISCC, '/Q', '/DAppVer=' + version, '/DStage=' + STAGE, '/DJellyfin=' + JELLYFIN_DIR, '/DBrand=' + BRAND] + (['/DTestMode=1'] if test else []) + \
+          ['/O' + DIST, os.path.join(HERE, 'installer', 'SavTV.iss')]
     log(' '.join(cmd)); t = time.time()
     subprocess.run(cmd, check=True, stdin=subprocess.DEVNULL)
-    out = os.path.join(DIST, 'SavTV-Setup-%s.exe' % version)
+    out = os.path.join(DIST, 'SavTV-Setup-%s%s.exe' % (version, '-test' if test else ''))
     log('installeur', out, '%.0f Mo' % (os.path.getsize(out) / 1e6), '%.0fs' % (time.time() - t), 'sha256', sha256(out))
     return out
 
 
 def main():
     a = argparse.ArgumentParser(); a.add_argument('--version', default=open(os.path.join(HERE, 'pc', 'version.txt')).read().strip())
-    a.add_argument('--no-compile', action='store_true'); a.add_argument('--skip-runtime', action='store_true'); o = a.parse_args()
+    a.add_argument('--no-compile', action='store_true'); a.add_argument('--skip-runtime', action='store_true'); a.add_argument('--skip-stage', action='store_true')
+    a.add_argument('--test', action='store_true'); o = a.parse_args()
     if not o.skip_runtime: stage_runtime()
-    stage_data(o.version)
-    hits, nv = secret_scan()
-    allowed = set()
-    bad = [h for h in hits if '\\tizen\\sdk\\' not in h[0] and h not in allowed and not (h[0].startswith('data\\tv-iptv\\') and h[1] == '')]
-    log('contrôle anti-secrets :', nv, 'valeurs connues vérifiées,', len(hits), 'motifs (valeurs par défaut tolérées),', len(bad), 'problème(s)')
-    if bad:
-        for h in sorted(set(bad)): log('  !!', h[0], '->', h[1] if 'SECRET' in h[1] else h[1][:40])
-        sys.exit('arrêt : secret ou donnée perso dans le paquet')
-    if not o.no_compile: compile_iss(o.version)
+    if not o.skip_stage:
+        stage_data(o.version); stage_brand()
+        hits, nv = secret_scan()
+        allowed = {tuple(x) for x in local_cfg().get('allowed', [])}
+        bad = [h for h in hits if '\\tizen\\sdk\\' not in h[0] and h not in allowed]
+        log('contrôle anti-secrets :', nv, 'valeurs connues vérifiées,', len(hits), 'motifs (dont tolérés : %d),' % (len(hits) - len(bad)), len(bad), 'problème(s)')
+        if bad:
+            for h in sorted(set(bad)): log('  !!', h[0], '->', h[1] if h[1].isupper() else h[1][:40])
+            sys.exit('arrêt : secret ou donnée perso dans le paquet')
+    if not o.no_compile: compile_iss(o.version, o.test)
 
 
 if __name__ == '__main__':

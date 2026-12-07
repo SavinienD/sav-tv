@@ -1,7 +1,7 @@
 """Sav TV — Jellyfin local : premier démarrage sans assistant, clés pour le relais, dossiers de vidéos.
 Le serveur Jellyfin (service « SavTVJellyfin ») écoute sur 127.0.0.1:<jellyfin_port> seulement ; la télé passe par le relais (jf.py).
 setup() : assistant par l'API (fr/FR), compte « savtv » (mot de passe aléatoire), clé API « SavTV »,
-          écrit tv-relais/jellyfin_key.json (lu par jf.py) ; idempotent.
+          écrit %ProgramData%\SavTV\jellyfin_key.json (lu par jf.py) ; idempotent.
 folders()/add_folder()/remove_folder() : bibliothèques = dossiers choisis dans la page admin (surveillance en temps réel)."""
 import json, os, secrets, time, urllib.error, urllib.parse, urllib.request
 
@@ -17,7 +17,7 @@ def _log(*a):
 
 
 def _secret_path(): return os.path.join(CTX['data'], 'jellyfin', 'savtv_admin.json')
-def _key_path(): return os.path.join(CTX['relais'], 'jellyfin_key.json')
+def _key_path(): return os.path.join(CTX['data'], 'jellyfin_key.json')   # lu en premier par jf.py (SAVTV_DATA), garde la clé lors des mises à jour
 
 
 def req(path, body=None, method=None, token=None, timeout=20, raw=False):

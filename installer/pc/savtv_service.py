@@ -104,6 +104,9 @@ def main():
     os.environ.update({'SAVTV_PORT': str(port), 'SAVTV_APP': APPWEB, 'SAVTV_HOST': ip, 'SAVTV_TV_MAC': cfg.get('tv_mac') or '', 'SAVTV_DATA': DATA,
                        'SAVTV_PC': '1', 'PYTHONIOENCODING': 'utf-8'})
     os.environ.setdefault('DENO_DIR', os.path.join(DATA, 'cache', 'deno'))
+    adb = os.path.join(PCDIR, 'tools', 'adb', 'adb.exe')                       # installation sur les télés Android (savtv_tvsetup)
+    if os.path.isfile(adb): os.environ.setdefault('SAVTV_ADB', adb)
+    os.environ.setdefault('SAVTV_TVSETUP_DATA', os.path.join(DATA, 'tvsetup'))   # certificats Samsung, clés LG : à garder (jamais supprimés)
     os.environ.setdefault('XDG_CACHE_HOME', os.path.join(DATA, 'cache'))
     for f in ('relay.log', 'ffmpeg.log'): rotate(os.path.join(RELAIS, f))
     tools_update(cfg)

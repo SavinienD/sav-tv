@@ -36,6 +36,7 @@ RULES = [
     ('android/app/build.gradle', r'versionName ("[^"]+")', r"versionName(project.findProperty('savtvVersion') ?: \1)"),
     ('android/**', r'192\.168\.\d+\.\d+', '192.168.1.20'),
     ('android/build.ps1', r'[A-Za-z]:\\Users\\[^\\]+\\[\w.-]+\\android\\build\.ps1', r'android\\build.ps1'),
+    ('pc/savtv_tvsetup/common.py', r'os\.environ\.get\("SAVTV_WEBAPP_SRC", r"[^"]*"\)', 'os.environ.get("SAVTV_WEBAPP_SRC", "")'),
     ('installer/build.py', r'(?s)\nPATCHES = \[\n.*?\n\]\n', '\nPATCHES = []   # sources déjà nettoyées par tools/sync.py\n'),
     ('installer/build.py', r'(?s)    allowed = \{.*?\}\n(?=    bad)', '    allowed = set()\n'),
     ('installer/build.py', r"pat = re\.compile\(r'\(C:.*?, re\.I\)\n", "pat = re.compile(os.environ.get('SAVTV_PERSO_RE') or r'-----BEGIN [A-Z ]*PRIVATE KEY', re.I)\n"),
@@ -137,6 +138,9 @@ def main():
             files += copy_tree(os.path.join(app, 'android'), 'android', ANDROID_FILES)
         if inst and os.path.isdir(inst):
             files += copy_tree(inst, 'installer', INSTALLER_FILES, INSTALLER_SKIP)
+        tvs = cfg.get('tvsetup')
+        if tvs and os.path.isdir(os.path.join(tvs, 'savtv_tvsetup')):
+            files += copy_tree(os.path.join(tvs, 'savtv_tvsetup'), 'pc/savtv_tvsetup', ['**'.replace('**', '*'), '*/*', '*/*/*'], ['*.pyc'])
         apply_rules(files)
         brand.main([])
         print(len(files), 'fichiers copiés, icônes neutres régénérées')

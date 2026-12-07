@@ -440,14 +440,14 @@ def status(u=None):
 
 
 def tv_hook_default(data):
-    r"""Réinstalle l'appli sur les télés déjà installées (module savtv_tvsetup de DATA\pc)."""
-    pc = os.path.join(data, 'pc')
-    if not os.path.isdir(os.path.join(pc, 'savtv_tvsetup')): return None
-    r = subprocess.run([sys.executable, '-X', 'utf8', '-m', 'savtv_tvsetup', 'redeploy', '--app', os.path.join(data, 'tv-iptv'), '--data', data, '--json'],
-                       cwd=pc, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=1800,
-                       creationflags=NOWIN, stdin=subprocess.DEVNULL, env=dict(os.environ, PYTHONPATH=pc))
+    r"""Réinstalle l'appli sur les télés déjà installées (savtv_update.teles, avec le savtv_tvsetup de DATA\pc)."""
+    if not os.path.isdir(os.path.join(data, 'pc', 'savtv_tvsetup')): return None
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    r = subprocess.run([sys.executable, '-X', 'utf8', '-m', 'savtv_update.teles', '--data', data],
+                       cwd=here, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=1800,
+                       creationflags=NOWIN, stdin=subprocess.DEVNULL, env=dict(os.environ, PYTHONPATH=here))
     last = (r.stdout.strip().splitlines() or [''])[-1]
     try: res = json.loads(last).get('result')
     except ValueError: res = None
-    if r.returncode and not isinstance(res, dict): raise RuntimeError('redeploy %d : %s' % (r.returncode, (r.stderr or r.stdout)[-300:]))
-    return res if isinstance(res, dict) else {'télés': 'ok'}
+    if not isinstance(res, dict): raise RuntimeError('télés %d : %s' % (r.returncode, (r.stderr or r.stdout)[-300:]))
+    return res or None

@@ -82,7 +82,6 @@ jobs:
           Copy-Item $apk.FullName "..\dist\SavTV-androidtv-$env:VERSION.apk"
 
       - name: installer
-        continue-on-error: true
         run: |
           if (-not (Test-Path installer\build.py)) { Write-Output "pas encore d'installeur"; exit 0 }
           $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
@@ -95,6 +94,9 @@ jobs:
           Copy-Item server\seed\* _src\tv-relais\ -Force
           $env:SAVTV_SRC_APP = (Resolve-Path app).Path
           $env:SAVTV_SRC_RELAIS = (Resolve-Path _src\tv-relais).Path
+          New-Item -ItemType Directory -Force tvsetup\build | Out-Null
+          Copy-Item dist\SavTV-androidtv-$env:VERSION.apk tvsetup\build\SavTV_$env:VERSION.apk
+          $env:SAVTV_SRC_TVSETUP = (Resolve-Path tvsetup).Path
           $env:SAVTV_ISCC = $iscc
           python installer/build.py --version $env:VERSION
           if ($LASTEXITCODE) { throw "echec de l'installeur ($LASTEXITCODE)" }

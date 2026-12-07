@@ -126,9 +126,9 @@ def pc_files():
         if os.path.isdir(os.path.join(REPO, 'pc', pkg)):
             for rel, full in _walk(os.path.join(REPO, 'pc', pkg)): out[pkg + '/' + rel] = full
     tv = os.path.join(REPO, 'tvsetup')
-    for sub in ('savtv_tvsetup', 'tools'):   # tools/adb : téléchargé au build (tools/fetch_deps.py --adb)
+    for sub in ('savtv_tvsetup', 'tools'):   # même place que l'installeur : pc\tvdeploy ; tools/adb téléchargé au build
         if os.path.isdir(os.path.join(tv, sub)):
-            for rel, full in _walk(os.path.join(tv, sub), skip_dirs=('__pycache__', 'tests', 'build', 'dist')): out[sub + '/' + rel] = full
+            for rel, full in _walk(os.path.join(tv, sub), skip_dirs=('__pycache__', 'tests', 'build', 'dist')): out['tvdeploy/' + sub + '/' + rel] = full
     return out
 
 
@@ -136,6 +136,7 @@ def stage_pc(v):
     """Complète installer/pc avant la construction de l'installeur."""
     dst = os.path.join(REPO, 'installer', 'pc')
     for rel, full in pc_files().items():
+        if rel.startswith('tvdeploy/'): continue   # l'installeur le prend dans SAVTV_SRC_TVSETUP
         d = os.path.join(dst, rel)
         if os.path.abspath(d) != os.path.abspath(full):
             os.makedirs(os.path.dirname(d), exist_ok=True); shutil.copy2(full, d)

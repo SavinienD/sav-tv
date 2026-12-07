@@ -132,7 +132,7 @@ class UpdaterTest(unittest.TestCase):
         self.assertEqual(rd(self.data, 'tv-iptv', 'index.html'), '<title>Sav TV 1.1.0</title>')
 
     def test_teles_module(self):
-        pk = os.path.join(self.data, 'pc', 'savtv_tvsetup'); os.makedirs(pk)
+        pk = os.path.join(self.data, 'pc', 'tvdeploy', 'savtv_tvsetup'); os.makedirs(pk)
         with open(os.path.join(pk, '__init__.py'), 'w', encoding='utf-8') as f: f.write('')
         with open(os.path.join(pk, '__main__.py'), 'w', encoding='utf-8') as f:
             f.write("import json, os, sys\n"

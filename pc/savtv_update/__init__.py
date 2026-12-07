@@ -473,8 +473,8 @@ def status(u=None):
 
 def tv_hook_default(data):
     r"""Remet à niveau les télés déjà installées : python -m savtv_tvsetup redeploy --app --data --json (module de DATA\pc)."""
-    pc = os.path.join(data, 'pc')
-    if not os.path.isdir(os.path.join(pc, 'savtv_tvsetup')): return None
+    pc = next((d for d in (os.path.join(data, 'pc', 'tvdeploy'), os.path.join(data, 'pc')) if os.path.isdir(os.path.join(d, 'savtv_tvsetup'))), None)
+    if not pc: return None
     env = dict(os.environ, PYTHONPATH=pc, PYTHONIOENCODING='utf-8', SAVTV_TVSETUP_DATA=os.path.join(data, 'tvsetup'))
     r = subprocess.run([sys.executable, '-X', 'utf8', '-m', 'savtv_tvsetup', 'redeploy', '--app', os.path.join(data, 'tv-iptv'), '--data', data, '--json'],
                        cwd=pc, capture_output=True, timeout=1800, creationflags=NOWIN, stdin=subprocess.DEVNULL, env=env)

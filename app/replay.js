@@ -22,8 +22,8 @@ function meta(x){return nz([x.st,x.kind=='serie'?'Série / émission':dur(x.min)
 function card(x,row){var p=gpos(x.k);return {kind:'film',kk:kicker(x),t:x.t,m:meta(x),img:x.img,bd:x.bd||x.img,lab:x.t+(x.st&&x.kind=='video'?' — '+x.st:''),
  pct:p>60&&x.min?Math.min(100,Math.round(p*100/(x.min*60))):0,go:function(){openFrom(x)}}}
 function rows(where){var D=S.D,R=[];if(!D||!D[where])return R;D[where].forEach(function(r){if(r.items&&r.items.length)R.push({t:r.t,items:r.items.map(function(x){return card(x,r)})})});return R}
-/* ATV.build -> RPL.merge(R,'home'|'flm') : accueil = avant YouTube / Twitch / Applications ; Films et séries = après les 2 premières rangées */
-function merge(R,where){var J=rows(where);if(!J.length)return R;var at=R.length,i;
+/* ATV.build -> RPL.merge(R,'flm') : onglet Films et séries (Replay France TV, Arte, puis rangées détaillées) après les 2 premières rangées */
+function merge(R,where){var J=where=='flm'?rows('home').concat(rows('flm')):rows(where);if(!J.length)return R;var at=R.length,i;
  if(where=='home'){for(i=0;i<R.length;i++)if(R[i].t=='YouTube'||R[i].t=='Twitch'||R[i].t=='Applications'){at=i;break}}else at=Math.min(2,R.length);
  return R.slice(0,at).concat(J,R.slice(at))}
 function sig(d){return d?String(d.t)+':'+(d.home||[]).length+':'+(d.flm||[]).length:''}

@@ -28,12 +28,12 @@ INDEX = [
  ('RPL.key(e)', "if(window.FOYER&&FOYER.on){FOYER.key(e);return}", "if(window.FOYER&&FOYER.on){FOYER.key(e);return}if(window.RPL&&RPL.on){RPL.key(e);return}"),
 ]
 ATVJS = [
- # 5. rangées « Replay France TV » et « Arte » (accueil, avant YouTube) + rangées détaillées (onglet Films et séries) ; ligne AVANT JF.merge
+ # 5. rangées « Replay France TV », « Arte » puis rangées détaillées : onglet Films et séries SEULEMENT (accueil principal inchangé : saccades Samsung) ; ligne AVANT JF.merge
  ('RPL.merge', "\n if(window.JF&&!d.tw&&!d.mus)R=JF.merge(",
-  "\n if(window.RPL&&!d.tw&&!d.mus)R=RPL.merge(R,d.flmtab?'flm':'home');\n if(window.JF&&!d.tw&&!d.mus)R=JF.merge("),
+  "\n if(window.RPL&&d.flmtab&&!d.tw&&!d.mus)R=RPL.merge(R,'flm');\n if(window.JF&&!d.tw&&!d.mus)R=JF.merge("),
  # 6. chargement des rangées replay (cache 30 min côté relais) puis nouveau rendu ; ligne APRÈS JF.load
  ('RPL.load', "\n if(src=='tw'){TWA.load(",
-  "\n if(window.RPL&&(src=='home'||src=='flm'))RPL.load(function(ch){if(ch&&S.on&&(S.src||'home')==src&&S.data)render()});\n if(src=='tw'){TWA.load("),
+  "\n if(window.RPL&&src=='flm')RPL.load(function(ch){if(ch&&S.on&&(S.src||'home')==src&&S.data)render()});\n if(src=='tw'){TWA.load("),
 ]
 KEYSJS = [
  # 7. touches couleur (closeAll) : fermer la fiche / le lecteur replay

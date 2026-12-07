@@ -5,9 +5,11 @@ Tout le code est dans tv-iptv/perf.js (nouveau fichier). Ce script applique, san
   - atv.js     : lazy() lit PERF.on.lzpre / PERF.on.lzidle (sans drapeau : code et délais identiques à l'actuel)
   - relay.py   : GET /perf_flags.json renvoie tv-relais/perf_flags.json (relu à chaque requête ; absent -> variante A)
 Variante par défaut = A = aucun changement visuel. Changer de variante = écrire tv-relais/perf_flags.json, ex. {"v":"C"}
-(effet sur la télé en 60 s au plus, sans réinstaller ; le crochet relay.py demande, lui, un redémarrage du relais pour exister).
+(effet à la prochaine ouverture de l'accueil ou en 60 s sur l'accueil, sans réinstaller ; le crochet relay.py demande un redémarrage du relais).
+A/B passif sans toucher à la télé : perf_rotation.py (calendrier) + perf_ab_report.py (bilan par variante).
   python perf_hooks.py                     -> applique (idempotent) et vérifie, dans ../tv-iptv et ce dossier
   python perf_hooks.py --check             -> dit seulement ce qui manque (code 1 si un motif est introuvable)
+  python perf_hooks.py --retirer [--seul atv.js] -> enlève les crochets (texte d'origine restauré à l'octet près ; perf.js et perf_flags.json restent)
   python perf_hooks.py --dir <app> [--relais <dossier>] -> même chose sur une copie (banc)"""
 import os, sys
 R = os.path.dirname(os.path.abspath(__file__))
@@ -30,6 +32,17 @@ def edits(A, RL):
      os.path.join(A, 'atv.js'): [(LAZY0, LAZY1, '/*PERF_LZ*/')],
      os.path.join(RL, 'relay.py'): [(PING, PING + ROUTE, '# PERF_FLAGS (perf_hooks.py)')],
     }
+def retirer(A, RL, seul=None):
+    ok = True
+    for f, eds in edits(A, RL).items():
+        if seul and os.path.basename(f) != seul: continue
+        raw = open(f, 'rb').read(); crlf = b'\r\n' in raw; t = raw.decode('utf-8').replace('\r\n', '\n'); n = 0
+        for a, b, mark in eds:
+            if mark not in t: continue                                # déjà absent
+            if t.count(b) != 1: print('RETRAIT IMPOSSIBLE (crochet modifié depuis ?)', os.path.basename(f), mark); ok = False; continue
+            t = t.replace(b, a); n += 1
+        if n: open(f, 'w', encoding='utf-8', newline='\r\n' if crlf else '\n').write(t); print(os.path.basename(f), ':', n, 'crochet(s) retiré(s)')
+    print('retrait perf :', 'OK' if ok else 'INCOMPLET'); return ok
 def run(A, RL, check=False):
     ok = True
     if not os.path.isfile(os.path.join(A, 'perf.js')): print('perf.js absent de', A); ok = False
@@ -54,4 +67,5 @@ if __name__ == '__main__':
     a = sys.argv[1:]
     d = a[a.index('--dir') + 1] if '--dir' in a else os.path.join(os.path.dirname(R), 'tv-iptv')
     rl = a[a.index('--relais') + 1] if '--relais' in a else (os.path.join(os.path.dirname(os.path.abspath(d)), 'tv-relais') if '--dir' in a else R)
+    if '--retirer' in a: sys.exit(0 if retirer(os.path.abspath(d), os.path.abspath(rl), a[a.index('--seul') + 1] if '--seul' in a else None) else 1)
     sys.exit(0 if run(os.path.abspath(d), os.path.abspath(rl), '--check' in a) else 1)

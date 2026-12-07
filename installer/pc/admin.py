@@ -19,9 +19,25 @@ def init(**k):
     try: SEEN.update(json.load(open(os.path.join(k['data'], 'tvs_seen.json'), encoding='utf-8')))
     except Exception: pass
     threading.Thread(target=_seen_saver, daemon=True).start()
+    threading.Thread(target=_start_plugins, daemon=True, name='plugins').start()
 
 
 def log(*a): C['log']('admin', *a)
+
+
+def ctx():
+    return {'data': C['data'], 'home': C['home'], 'relais': C['relais'], 'appweb': C['appweb'], 'port': int(C['cfg']['port']),
+            'ip': os.environ.get('SAVTV_HOST'), 'log': C['log'], 'version': C.get('version')}
+
+
+def _start_plugins():
+    """Extensions qui ont un start(ctx) (tâches de fond, ex. entretien des télés LG) : appelé une fois, 20 s après le démarrage."""
+    time.sleep(20)
+    for p in plugins_info():
+        try:
+            mod = plugin(p['name'])
+            if mod and hasattr(mod, 'start'): mod.start(ctx()); log('extension démarrée', p['name'])
+        except Exception as e: log('extension', p['name'], 'start en erreur', repr(e))
 
 
 def _seen_saver():
@@ -269,9 +285,7 @@ def api(method, parts, query, body, ip):
             C['save_cfg'](c); C['cfg'].update(c); return 200, {'ok': True}
     mod = plugin(p0)
     if mod:
-        return mod.handle({'method': method, 'parts': parts[1:], 'query': query, 'body': body, 'client': ip,
-                           'ctx': {'data': C['data'], 'home': C['home'], 'relais': C['relais'], 'appweb': C['appweb'], 'port': int(C['cfg']['port']),
-                                   'ip': os.environ.get('SAVTV_HOST'), 'log': C['log'], 'version': C.get('version')}})
+        return mod.handle({'method': method, 'parts': parts[1:], 'query': query, 'body': body, 'client': ip, 'ctx': ctx()})
     return 404, {'err': 'route inconnue'}
 
 

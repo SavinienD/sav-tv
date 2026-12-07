@@ -237,7 +237,7 @@ def bind(relay):
         if Y:  # pré-chargements de ytv (rafraîchissement de fond) : par le PC, jamais depuis l'IP d'Oracle
             Y.prefetch = lambda vid: threading.Thread(target=_quiet, args=(_call, 'warm', {'id': vid, 'wait': 0}, 30), daemon=True).start() if on() else None
         log('Oracle', 'secret présent' if SECRET else 'SANS secret : YouTube masqué')
-    elif SECRET and _main_relay() and not B.get('srv'):
+    elif SECRET and _main_relay() and not B.get('srv') and (getattr(relay, 'PORT', 0) == 8899 or os.environ.get('SAVTV_DELEGATE_SERVE') == '1'):  # bancs : jamais de délégué
         try:
             B['srv'] = _Srv(('127.0.0.1', LISTEN), PCH)
             threading.Thread(target=B['srv'].serve_forever, daemon=True).start(); log('serveur délégué 127.0.0.1:%d' % LISTEN)

@@ -127,5 +127,5 @@ vous le dit et ouvre la page toute seule.
 ## Si rien ne marche
 
 Utilisez le **navigateur de la télé** (appli « Internet ») en attendant : l'appli du PC affiche l'adresse
-à taper (voir [Autres télés](autres.md)). Et prévenez Savinien avec le message affiché par l'appli du PC
+à taper (voir [Autres télés](autres.md)). Et ouvrez une issue sur la page GitHub de Sav TV avec le message affiché par l'appli du PC
 (bouton « Détails »).

@@ -21,7 +21,7 @@ function act(n,e){
  if((FLM.on||(window.MUS&&MUS.on))&&/^Media/.test(n))return false;if(n=='MediaPlayPause'||n=='MediaPlay'||n=='MediaPause'){var V=v();if(V&&V.src){if(V.paused||n=='MediaPlay')V.play();else V.pause()}return true}
  if(n=='MediaStop'){var V2=v();if(V2)V2.pause();return true}
  return false}
-function closeAll(){try{if(window.GUIDE2&&GUIDE2.on)GUIDE2.close()}catch(e){}try{if(window.AIDE&&AIDE.on)AIDE.close()}catch(e){}try{if(window.FOYER&&FOYER.on)FOYER.close()}catch(e){}try{if(window.MUS&&MUS.on)MUS.close()}catch(e){}try{if(window.JF&&JF.on)JF.close()}catch(e){}try{if(CHN.on)CHN.close()}catch(e){}try{if(FLM.on)FLM.close()}catch(e){}try{if(TWA.on)TWA.close()}catch(e){}try{if(SYS.on)SYS.close()}catch(e){}try{if(ATV.on)ATV.close()}catch(e){}try{if(window.SRCH)SRCH.close()}catch(e){}}
+function closeAll(){try{if(window.GUIDE2&&GUIDE2.on)GUIDE2.close()}catch(e){}try{if(window.AIDE&&AIDE.on)AIDE.close()}catch(e){}try{if(window.FOYER&&FOYER.on)FOYER.close()}catch(e){}try{if(window.MUS&&MUS.on)MUS.close()}catch(e){}try{if(window.JF&&JF.on)JF.close()}catch(e){}try{if(CHN.on)CHN.close()}catch(e){}try{if(FLM.on)FLM.close()}catch(e){}try{if(TWA.on)TWA.close()}catch(e){}try{if(SYS.on)SYS.close()}catch(e){}try{if(ATV.on)ATV.close()}catch(e){}try{if(window.SRCH)SRCH.close()}catch(e){}try{if(window.YTV&&YTV.on)YTV.close()}catch(e){}}
 document.addEventListener('keydown',function(e){var n=K[e.keyCode];if(n&&act(n,e)){e.stopImmediatePropagation();e.preventDefault()}},true);
 /* Barre de volume Sav TV (la barre Samsung reste aussi : non désactivable) */
 var bar;function showVol(){try{var a=tizen.tvaudiocontrol,vol=a.getVolume(),m=a.isMute();

@@ -17,6 +17,7 @@ window.addEventListener('load',function(){send0()});function send0(){try{var x=n
 (function(){var T='',S='';try{T=localStorage.getItem('savtv_tok')||'';S=localStorage.getItem('savtv_server')||''}catch(e){}if(!T)return;var O=location.protocol+'//'+location.host+'/',o=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){if(typeof u=='string'&&(!/^[a-z]+:/i.test(u)||(S&&u.indexOf(S)==0)||u.indexOf(O)==0))u+=(u.indexOf('?')<0?'?':'&')+'tok='+encodeURIComponent(T);var a=[].slice.call(arguments);a[1]=u;return o.apply(this,a)}})();</script>
 <script src="icons.js"></script>
 <script src="ui.js"></script>
+<script src="perf.js"></script>
 <script src="tw.js"></script>
 <script src="films.js"></script>
 <script src="mus.js"></script>

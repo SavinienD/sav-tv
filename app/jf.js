@@ -77,7 +77,7 @@ document.head.appendChild(s)}
 function mk(){css();det=UI.el('div','');det.id='jdet';document.body.appendChild(det);osd=UI.el('div','h');osd.id='josd';document.body.appendChild(osd);
  sb=UI.el('div','');sb.id='jsub';document.body.appendChild(sb);spin=UI.el('div','');spin.id='jspin';document.body.appendChild(spin);vev()}
 /* ---------- fiche ---------- */
-function openFrom(x){try{ATV.close()}catch(e){}S.from='atv';openDet(x)}
+function openFrom(x){try{if(window.YTV&&YTV.on&&YTV.close)YTV.close()}catch(e_y){}try{ATV.close()}catch(e){}S.from='atv';openDet(x)}
 function openDet(x){if(!det)mk();S.on=true;S.mode='det';S.x=x;S.it=x;S.zone=0;S.bi=0;S.si=0;S.ei=0;S.eps=[];S.seas=null;UI.showTop(false);det.style.display='block';drawDet(true);refresh()}
 function refresh(){var x=S.x,id=x.id;get('jf/item/'+id+'.json',function(r){if(!r||S.x!==x)return;S.it=r;
  if(r.ty=='Series'){var L=r.seasons||[],nx=r.next,k=0;for(var i=0;i<L.length;i++)if(nx&&L[i].sn==nx.sn)k=i;if(S.seas==null){S.si=k}S.seas=L;loadEps(nx)}if(S.mode=='det')drawDet(true)})}
@@ -184,4 +184,4 @@ function key(e){var k=e.keyCode,BK=(k==10009||k==461||k==8||k==27);if((BK||k==13
  if(S.mode=='play')return keyPlay(e,k,BK);if(S.mode=='det')return keyDet(k,BK)}
 /* la fiche Pluto ouverte depuis l'accueil alimente la rangée « Reprendre » */
 try{var od=FLM.openDet;FLM.openDet=function(x){seen(x);return od.apply(this,arguments)}}catch(e){}
-return {rows:rows,merge:merge,load:load,close:close,openDet:function(x){try{ATV.close()}catch(e){}S.from='atv';openDet(x)},play:play,key:key,seen:seen,get on(){return S.on},S:S}})();
+return {rows:rows,merge:merge,load:load,close:close,openDet:function(x){try{if(window.YTV&&YTV.on&&YTV.close)YTV.close()}catch(e_y){}try{ATV.close()}catch(e){}S.from='atv';openDet(x)},play:play,key:key,seen:seen,get on(){return S.on},S:S}})();

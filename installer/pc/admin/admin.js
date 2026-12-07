@@ -21,7 +21,7 @@ async function refresh() {
   try {
     const st = await api("status"); S.st = st;
     $("#pill").className = "pill " + (st.jellyfin.ok ? "ok" : "wait");
-    $("#pilltxt").textContent = st.jellyfin.ok ? "Sav TV fonctionne" : "Démarrage… (" + st.jellyfin.etape + ")";
+    $("#pilltxt").textContent = st.jellyfin.ok ? "Sav TV fonctionne" : "Sav TV fonctionne · vidéos du PC en préparation";
     $("#addr").textContent = st.ip + ":" + st.port;
     $("#addr2").innerHTML = "Ou, sur un téléphone / ordinateur du même Wi-Fi : <b>http://" + esc(st.mdns) + ":" + st.port + "</b>";
     const tv = st.tvs.filter(t => Date.now() / 1000 - t.last < 30 * 86400);

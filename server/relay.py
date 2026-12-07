@@ -725,6 +725,9 @@ class H(BaseHTTPRequestHandler):
             return
         if p == ['idle']: return self.send(200, json.dumps({'tv_s': int(time.time() - SEEN['tv']), 'stream_s': int(time.time() - cur['last']) if cur['last'] else 99999, 'up_s': int(time.time() - SEEN['up']), 'stream_on': bool(cur['proc'] and cur['proc'].poll() is None) or twfast.playing()}).encode(), 'application/json')
         if p == ['ping']: return self.send(200, b'ok')
+        if p == ['perf_flags.json']:  # PERF_FLAGS (perf_hooks.py) : variante A/B de l'accueil, relue à chaque requête
+            try: return self.send(200, open(os.path.join(ROOT, 'perf_flags.json'), 'rb').read(), 'application/json')
+            except Exception: return self.send(200, b'{"v":"A","flags":[]}', 'application/json')
         if p and p[0] == 'remote': return RMT.handle(self, p[1:]) if RMT else self.send(404)
         if p == ['version']:
             try: av = re.search(r'<widget[^>]*version="([\d.]+)"', open(os.path.join(APPDIR, 'config.xml'), encoding='utf-8').read()).group(1)

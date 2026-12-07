@@ -158,7 +158,7 @@ function key(e){var k=e.keyCode,BK=(k==10009||k==461||k==8||k==27);if(BK&&e.prev
  else if(k==427||k==33)moveV(-NV);else if(k==428||k==34)moveV(NV);else if(BK){S.zone='top';layout(true)}}
 /* ---------- ouverture ---------- */
 function pnow(){return window.performance&&performance.now?performance.now():Date.now()}
-function open(o){t0=pnow();S.openMs=0;S.tm={};if(!root)mk();S.on=true;root.style.display='block';S.zone='rows';
+function open(o){try{if(window.YTV&&YTV.on&&YTV.close)YTV.close()}catch(e_y){}t0=pnow();S.openMs=0;S.tm={};if(!root)mk();S.on=true;root.style.display='block';S.zone='rows';
  try{UI.showTop(false)}catch(e){}try{var v=document.getElementById('v');if(v&&v.src&&!(window.CHN&&CHN.on)){v.pause()}}catch(e){}
  var tick=function(){var d=new Date();clk.textContent=('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);if(S.on&&S.list.length)nowLine()};tick();clearInterval(S.ck);S.ck=setInterval(tick,30000);
  var t=o&&o.t?o.t:now(),vt=Math.max(minV(),f30(t)-(t-f30(t)<600?1800:0)),wait=2,ready=false;

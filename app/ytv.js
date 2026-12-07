@@ -259,9 +259,9 @@ function close(){if(P.on){savePl();P.on=false;P.tok=(P.tok||0)+1;stopV();clearIn
 function playFrom(x,list){if(!root)mk();Hload();S.on=true;S.ret='atv';UI.showTop(false);var L=list&&list.length?list:null,ix=0;if(L)for(var i=0;i<L.length;i++)if(L[i].id==x.id)ix=i;
  var h=Hget(x.id);start(x,h&&h.pos>20&&(!h.s||h.pos<h.s-25)?h.pos:0,L,ix,'atv');if(!S.home)loadHome()}
 /* touches en capture (avant keys.js et index.html) ; les touches « globales » (couleurs, Source, Menu…) passent */
-var GL={};try{['ColorF0Red','ColorF1Green','ColorF2Yellow','ColorF3Blue','Source','Tools','Menu','Info','Guide','ChannelList','ChannelUp','ChannelDown','E-Manual'].forEach(function(n){try{var g=tizen.tvinputdevice.getKey(n);if(g)GL[g.code]=1}catch(e){}})}catch(e){}
+var GL={};try{['ColorF0Red','ColorF1Green','ColorF2Yellow','ColorF3Blue','Source','Tools','Menu','Info','Guide','ChannelList','ChannelUp','ChannelDown','E-Manual','Search'].forEach(function(n){try{var g=tizen.tvinputdevice.getKey(n);if(g)GL[g.code]=1}catch(e){}})}catch(e){}
 try{['MediaPlay','MediaPause','MediaPlayPause','MediaStop','MediaFastForward','MediaRewind'].forEach(function(n){try{tizen.tvinputdevice.registerKey(n)}catch(e){}})}catch(e){}
-document.addEventListener('keydown',function(e){if(!S.on||GL[e.keyCode])return;e.stopImmediatePropagation();if(e.preventDefault&&(e.keyCode<48||e.keyCode>90))e.preventDefault();try{key(e)}catch(x){logT('JSERR ytv key '+x)}},true);
+document.addEventListener('keydown',function(e){var bn=document.getElementById('g2bn');if(!S.on||GL[e.keyCode]||(bn&&bn.style.display=='block'&&[13,37,39,8,27,461,10009,65376].indexOf(e.keyCode)>=0))return;e.stopImmediatePropagation();if(e.preventDefault&&(e.keyCode<48||e.keyCode>90))e.preventDefault();try{key(e)}catch(x){logT('JSERR ytv key '+x)}},true);
 /* un autre écran s'ouvre -> YouTube se ferme (sans modifier les autres fichiers) */
 ['ATV','CHN','FLM','TWA','SYS','JF'].forEach(function(n){var O=window[n];if(!O)return;['open','openSet'].forEach(function(m){var f=O[m];if(typeof f!='function')return;O[m]=function(){if(S.on)close();return f.apply(O,arguments)}})});
 return {open:open,close:close,key:key,play:playFrom,_render:function(){render(true)},jump:function(t){if(P.on)start(P.x,t,P.list,P.idx,P.from)},get on(){return S.on},S:S,P:function(){return P}}})();

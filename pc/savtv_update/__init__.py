@@ -1,0 +1,453 @@
+r"""Mises à jour de Sav TV depuis les Releases GitHub.
+
+Disposition posée par l'installeur :
+  HOME = C:\Program Files\Sav TV     python\, bin\, jellyfin\, service\SavTV.exe (WinSW)
+  DATA = C:\ProgramData\SavTV        pc\ (version.txt, runtime.txt), tv-iptv\, tv-relais\, config.json
+  DATA\updates\                       téléchargements, sauvegarde, state.json, update.log
+
+Une tâche planifiée SYSTEM vérifie au démarrage du PC puis chaque jour (install_task) ; le bouton de la page du PC
+lance la même chose tout de suite (launch). Le travail se fait hors du service, pour survivre à son arrêt :
+  manifest.json de la Release -> SavTV-update-<v>.zip -> SHA-256 -> sauvegarde du code en place -> arrêt
+  -> remplacement -> démarrage -> /ping -> télés. Sans réponse : la sauvegarde revient et la version est écartée.
+Si runtime.txt change (Python, Jellyfin...), c'est SavTV-Setup-<v>.exe /VERYSILENT qui fait le travail.
+"""
+import hashlib, json, os, shutil, subprocess, sys, threading, time, urllib.request, zipfile
+
+REPO = os.environ.get('SAVTV_REPO', 'SavinienD/sav-tv')
+RELEASES = os.environ.get('SAVTV_RELEASES_URL', 'https://github.com/%s/releases' % REPO)
+DAY = 24 * 3600
+NOWIN = 0x08000000 if os.name == 'nt' else 0
+TASK = 'SavTV-maj'
+CODE_DIRS = ('pc', 'tv-iptv')          # remplacés entièrement
+RELAIS = 'tv-relais'                   # seulement le code : *.py, pc\, et les fichiers livrés par le paquet
+
+
+def vtuple(v):
+    try: return tuple(int(x) for x in str(v).strip().lstrip('v').split('.'))
+    except ValueError: return (0,)
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for b in iter(lambda: f.read(1 << 20), b''): h.update(b)
+    return h.hexdigest()
+
+
+def _get(url, timeout=30):
+    return urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'SavTV-updater'}), timeout=timeout)
+
+
+def _read(p, default=''):
+    try:
+        with open(p, encoding='utf-8') as f: return f.read().strip()
+    except OSError: return default
+
+
+def _write(p, s):
+    with open(p + '.tmp', 'w', encoding='utf-8') as f: f.write(s)
+    os.replace(p + '.tmp', p)
+
+
+class Service:
+    """Service Windows « SavTV » (WinSW) : arrêt, démarrage, santé par /ping."""
+
+    def __init__(self, home, port=8899, ping_wait=360):
+        self.exe = os.path.join(home, 'service', 'SavTV.exe')
+        self.port = port; self.ping_wait = ping_wait
+
+    def _ctl(self, verb):
+        cmd = [self.exe, verb] if os.path.exists(self.exe) else ['sc', verb, 'SavTV']
+        try: subprocess.run(cmd, capture_output=True, timeout=90, creationflags=NOWIN, stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError): pass
+
+    def alive(self, timeout=5):
+        try:
+            with _get('http://127.0.0.1:%d/ping' % self.port, timeout) as r: return r.status == 200
+        except Exception: return False
+
+    def stop(self):
+        self._ctl('stop')
+        t = time.time()
+        while time.time() - t < 30 and self.alive(2): time.sleep(1)
+
+    def start(self): self._ctl('start')
+
+    def healthy(self, wait=None):
+        t = time.time(); wait = self.ping_wait if wait is None else wait
+        while time.time() - t < wait:
+            if self.alive(): return True
+            time.sleep(3)
+        return False
+
+
+class Updater:
+    def __init__(self, data, home=None, service=None, tv_hook=None, log=None, port=8899):
+        self.data = data; self.home = home or ''
+        self.dl = os.path.join(data, 'updates'); os.makedirs(self.dl, exist_ok=True)
+        self.service = service or Service(self.home, port)
+        self.tv_hook = tv_hook if tv_hook is not None else tv_hook_default
+        self.extra_log = log
+        self.lock = threading.Lock()
+
+    # --- état ---
+    def log(self, *a):
+        line = time.strftime('%Y-%m-%d %H:%M:%S ') + ' '.join(map(str, a))
+        try:
+            with open(os.path.join(self.dl, 'update.log'), 'a', encoding='utf-8') as f: f.write(line + '\n')
+        except OSError: pass
+        if self.extra_log:
+            try: self.extra_log('maj:', *a)
+            except Exception: pass
+
+    def state(self):
+        try:
+            with open(os.path.join(self.dl, 'state.json'), encoding='utf-8') as f: return json.load(f)
+        except (OSError, ValueError): return {}
+
+    def save(self, **kw):
+        s = self.state(); s.update(kw)
+        _write(os.path.join(self.dl, 'state.json'), json.dumps(s, indent=1, ensure_ascii=False))
+        return s
+
+    def step(self, txt): self.save(etape=txt, etape_t=time.time())
+
+    def current(self): return _read(os.path.join(self.data, 'pc', 'version.txt'), '0.0.0')
+
+    def runtime(self): return self.state().get('runtime') or _read(os.path.join(self.data, 'pc', 'runtime.txt'))
+
+    # --- Release ---
+    def latest(self):
+        with _get(RELEASES + '/latest/download/manifest.json') as r: m = json.load(r)
+        m['version'] = str(m['version']).lstrip('v')
+        self.save(last_check=time.time(), latest=m['version'])
+        return m
+
+    def wanted(self, m, force=False):
+        bad = self.state().get('bad', [])
+        if force and m['version'] in bad: bad.remove(m['version']); self.save(bad=bad)
+        return vtuple(m['version']) > vtuple(self.current()) and m['version'] not in bad
+
+    def download(self, m, name):
+        v = m['version']; info = m['files'].get(name)
+        if not info: raise RuntimeError('%s absent de la Release %s' % (name, v))
+        dst = os.path.join(self.dl, name)
+        if os.path.exists(dst) and sha256(dst) == info['sha256']: return dst
+        self.log('téléchargement', name)
+        part = dst + '.part'
+        with _get('%s/download/v%s/%s' % (RELEASES, v, name), 120) as r, open(part, 'wb') as f: shutil.copyfileobj(r, f, 1 << 20)
+        got = sha256(part)
+        if got != info['sha256'] or os.path.getsize(part) != info.get('size', os.path.getsize(part)):
+            os.remove(part); raise RuntimeError('somme SHA-256 incorrecte pour %s' % name)
+        os.replace(part, dst)
+        self.log('SHA-256 ok', name, got[:16])
+        return dst
+
+    def unpack(self, zpath, v):
+        dst = os.path.join(self.dl, 'new'); shutil.rmtree(dst, ignore_errors=True)
+        with zipfile.ZipFile(zpath) as z:
+            for n in z.namelist():
+                if n.startswith(('/', '\\')) or ':' in n or '..' in n.replace('\\', '/').split('/'): raise RuntimeError('chemin refusé dans le paquet : ' + n)
+            z.extractall(dst)
+        ok = (_read(os.path.join(dst, 'pc', 'version.txt')) == v and os.path.exists(os.path.join(dst, RELAIS, 'relay.py'))
+              and os.path.exists(os.path.join(dst, 'tv-iptv', 'index.html')))
+        if not ok: shutil.rmtree(dst, ignore_errors=True); raise RuntimeError('paquet incomplet')
+        return dst
+
+    # --- fichiers ---
+    def _relais_code(self, d):
+        out = []
+        if os.path.isdir(d):
+            for f in os.listdir(d):
+                if f.endswith('.py') or f == 'pc': out.append(f)
+        return out
+
+    def backup(self):
+        b = os.path.join(self.dl, 'backup'); shutil.rmtree(b, ignore_errors=True); os.makedirs(b)
+        for d in CODE_DIRS:
+            if os.path.isdir(os.path.join(self.data, d)): shutil.copytree(os.path.join(self.data, d), os.path.join(b, d))
+        rd = os.path.join(self.data, RELAIS); os.makedirs(os.path.join(b, RELAIS))
+        names = set(self._relais_code(rd)) | set(os.listdir(os.path.join(self.dl, 'new', RELAIS)) if os.path.isdir(os.path.join(self.dl, 'new', RELAIS)) else [])
+        for f in sorted(names):
+            s = os.path.join(rd, f)
+            if os.path.isdir(s): shutil.copytree(s, os.path.join(b, RELAIS, f))
+            elif os.path.isfile(s): shutil.copy2(s, os.path.join(b, RELAIS, f))
+        _write(os.path.join(b, 'files.json'), json.dumps(sorted(names)))
+        return b
+
+    def _put(self, src):
+        """Copie src (pc, tv-iptv, tv-relais) dans DATA ; le code du relais absent de src disparaît."""
+        for d in CODE_DIRS:
+            if os.path.isdir(os.path.join(src, d)):
+                shutil.rmtree(os.path.join(self.data, d), ignore_errors=True)
+                shutil.copytree(os.path.join(src, d), os.path.join(self.data, d))
+        rd = os.path.join(self.data, RELAIS); os.makedirs(rd, exist_ok=True)
+        managed = set(json.loads(_read(os.path.join(src, 'files.json'), '[]')))   # sauvegarde : tout ce que le paquet avait posé
+        for f in set(self._relais_code(rd)) | managed:
+            p = os.path.join(rd, f)
+            if os.path.isdir(p): shutil.rmtree(p, ignore_errors=True)
+            elif os.path.isfile(p): os.remove(p)
+        shutil.rmtree(os.path.join(rd, '__pycache__'), ignore_errors=True)
+        sr = os.path.join(src, RELAIS)
+        for f in os.listdir(sr) if os.path.isdir(sr) else []:
+            s = os.path.join(sr, f)
+            if f == 'files.json': continue
+            if os.path.isdir(s): shutil.copytree(s, os.path.join(rd, f), dirs_exist_ok=True)
+            else: shutil.copy2(s, os.path.join(rd, f))
+        self.overlay()
+
+    def overlay(self):
+        """DATA\\branding_local\\ (logo perso, jamais publié) recopié par-dessus pc\\ et tv-iptv\\."""
+        bl = os.path.join(self.data, 'branding_local'); n = 0
+        for d in CODE_DIRS:
+            s = os.path.join(bl, d)
+            if os.path.isdir(s): shutil.copytree(s, os.path.join(self.data, d), dirs_exist_ok=True); n += 1
+        return n
+
+    # --- application ---
+    def apply_light(self, m):
+        v = m['version']; old = self.current()
+        self.step('téléchargement'); z = self.download(m, 'SavTV-update-%s.zip' % v)
+        self.step('vérification'); new = self.unpack(z, v)
+        newrt = _read(os.path.join(new, 'pc', 'runtime.txt'))
+        if newrt and self.runtime() and newrt != self.runtime(): return self.apply_full(m, newrt)
+        self.step('sauvegarde'); self.backup()
+        self.save(trial=v, previous=old, trial_at=time.time(), mode='leger')
+        self.step('redémarrage'); self.log('bascule', old, '->', v)
+        self.service.stop()
+        try: self._put(new)
+        except Exception as e:
+            self.log('copie impossible', repr(e)); self._put(os.path.join(self.dl, 'backup')); self.service.start()
+            self.save(trial=None); raise
+        self.service.start()
+        if self.service.healthy():
+            self.save(trial=None, ok=v, ok_at=time.time(), runtime=self.runtime() or newrt)
+            self.log('serveur', v, 'ok'); shutil.rmtree(new, ignore_errors=True)
+            return True
+        self.rollback_light(v, old)
+        return False
+
+    def rollback_light(self, bad, old):
+        self.log('le serveur', bad, 'ne répond pas : retour à', old)
+        self.mark_bad(bad)
+        self.service.stop()
+        self._put(os.path.join(self.dl, 'backup'))
+        self.service.start()
+        ok = self.service.healthy()
+        self.save(trial=None, rollback_at=time.time())
+        self.log('retour arrière', 'ok' if ok else 'serveur toujours muet')
+        return ok
+
+    def mark_bad(self, v):
+        b = self.state().get('bad', [])
+        if v and v not in b: b.append(v)
+        self.save(bad=b)
+
+    def _setup(self, exe, v):
+        logf = os.path.join(self.dl, 'setup-%s.log' % v)
+        r = subprocess.run([exe, '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/LOG=' + logf],
+                           capture_output=True, timeout=1800, creationflags=NOWIN, stdin=subprocess.DEVNULL)
+        return r.returncode
+
+    def apply_full(self, m, newrt):
+        """Le runtime change : l'installeur complet en silencieux ; s'il échoue, celui de la version d'avant."""
+        v = m['version']; old = self.current()
+        self.step('téléchargement de l\'installeur'); exe = self.download(m, 'SavTV-Setup-%s.exe' % v)
+        self.save(trial=v, previous=old, trial_at=time.time(), mode='complet')
+        self.step('installation'); self.log('installeur complet', v, '(runtime %s)' % newrt)
+        code = self._setup(exe, v)
+        self.service.start()
+        if code == 0 and self.current() == v and self.service.healthy():
+            self.save(trial=None, ok=v, ok_at=time.time(), runtime=newrt); self.log('serveur', v, 'ok'); return True
+        self.log('installeur', v, 'code', code, ': retour à', old)
+        self.mark_bad(v)
+        try:
+            om = {'version': old, 'files': {}}
+            with _get('%s/download/v%s/manifest.json' % (RELEASES, old)) as r: om = json.load(r)
+            om['version'] = old
+            back = self.download(om, 'SavTV-Setup-%s.exe' % old)
+            self._setup(back, old); self.service.start()
+            self.log('retour arrière', 'ok' if self.service.healthy() else 'serveur toujours muet')
+        except Exception as e: self.log('retour arrière impossible', repr(e))
+        self.save(trial=None, rollback_at=time.time())
+        return False
+
+    def push_tvs(self, v):
+        try:
+            res = self.tv_hook(self.data) if self.tv_hook else None
+            if res is None: self.save(tv_pending=None); return None
+            wait = isinstance(res, dict) and any(str(x).startswith(('en_attente', 'erreur')) for x in res.values())
+            self.log('télés :', ', '.join('%s %s' % kv for kv in res.items()) if isinstance(res, dict) else res)
+            self.save(tv_pending=v if wait else None, tv_result=res)
+            return res
+        except Exception as e:
+            self.log('télés : erreur', repr(e)); self.save(tv_pending=v)
+            return {'erreur': str(e)}
+
+    def cleanup(self):
+        for f in os.listdir(self.dl):
+            p = os.path.join(self.dl, f)
+            if f.startswith(('SavTV-update-', 'SavTV-Setup-')) and self.current() not in f: os.remove(p)
+
+    def _flock(self):
+        p = os.path.join(self.dl, 'verrou')
+        try:
+            if time.time() - os.path.getmtime(p) > 7200: os.remove(p)   # verrou d'un processus mort
+        except OSError: pass
+        try: os.close(os.open(p, os.O_CREAT | os.O_EXCL | os.O_WRONLY)); return p
+        except FileExistsError: return None
+
+    def run(self, force=False):
+        """Vérifie et applique (dans le processus de la tâche planifiée). Rend {'etat': ...}."""
+        if not self.lock.acquire(blocking=False): return {'etat': 'occupe'}
+        fl = self._flock()
+        if not fl: self.lock.release(); return {'etat': 'occupe'}
+        try:
+            self.step('vérification')
+            m = self.latest()
+            if not self.wanted(m, force):
+                pend = self.state().get('tv_pending')
+                if pend and pend == self.current(): self.step('télés'); self.push_tvs(pend)
+                return {'etat': 'a_jour', 'version': self.current(), 'derniere': m['version']}
+            if not self.apply_light(m): return {'etat': 'retour_arriere', 'version': self.current(), 'fautive': m['version']}
+            self.step('télés'); tv = self.push_tvs(m['version'])
+            self.cleanup()
+            return {'etat': 'mis_a_jour', 'version': m['version'], 'teles': tv}
+        except Exception as e:
+            self.log('erreur', repr(e))
+            return {'etat': 'erreur', 'message': str(e), 'version': self.current()}
+        finally:
+            self.save(etape='')
+            try: os.remove(fl)
+            except OSError: pass
+            self.lock.release()
+
+    def boot_check(self):
+        """Une bascule interrompue (PC coupé en pleine mise à jour) : on vérifie, sinon retour arrière."""
+        s = self.state()
+        if s.get('trial') and s.get('mode') == 'leger' and os.path.isdir(os.path.join(self.dl, 'backup')):
+            if self.service.healthy(): self.save(trial=None, ok=s['trial'], ok_at=time.time()); return 'ok'
+            self.rollback_light(s['trial'], s.get('previous')); return 'rollback'
+        return 'rien'
+
+
+# ---------- dans le service ----------
+_CTX = {}
+BOOT = r"""import os, shutil, sys
+data = sys.argv[sys.argv.index('--data') + 1]
+src = os.path.join(data, 'pc', 'savtv_update'); dst = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'pkg')
+shutil.rmtree(dst, ignore_errors=True)
+shutil.copytree(src, os.path.join(dst, 'savtv_update'), ignore=shutil.ignore_patterns('__pycache__'))
+sys.path.insert(0, dst)
+from savtv_update.__main__ import main
+sys.exit(main(sys.argv[1:]))
+"""
+TASK_XML = """<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>Sav TV : vérifie les mises à jour au démarrage puis chaque jour</Description></RegistrationInfo>
+  <Triggers>
+    <BootTrigger><Enabled>true</Enabled><Delay>PT3M</Delay></BootTrigger>
+    <CalendarTrigger><StartBoundary>2026-01-01T12:00:00</StartBoundary><Enabled>true</Enabled><ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay></CalendarTrigger>
+  </Triggers>
+  <Principals><Principal id="Author"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <StartWhenAvailable>true</StartWhenAvailable><RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+    <ExecutionTimeLimit>PT2H</ExecutionTimeLimit><Hidden>true</Hidden><Enabled>true</Enabled>
+  </Settings>
+  <Actions Context="Author"><Exec><Command>{py}</Command><Arguments>{args}</Arguments><WorkingDirectory>{wd}</WorkingDirectory></Exec></Actions>
+</Task>
+"""
+
+
+def _xml(s): return s.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;').replace('"', '&quot;')
+
+
+def _runner(data, home):
+    """Script de lancement hors de DATA\\pc (remplacé pendant la mise à jour) : il recopie le paquet à chaque fois."""
+    rd = os.path.join(data, 'updates', 'runner'); os.makedirs(rd, exist_ok=True)
+    run = os.path.join(rd, 'run.py'); _write(run, BOOT)
+    py = os.path.join(home, 'python', 'python.exe')
+    if not os.path.exists(py): py = sys.executable
+    return py, run, rd
+
+
+def _schtasks(*a):
+    r = subprocess.run(['schtasks'] + list(a), capture_output=True, text=True, timeout=60, creationflags=NOWIN, stdin=subprocess.DEVNULL)
+    if r.returncode: raise RuntimeError('tâche planifiée : ' + (r.stderr or r.stdout).strip()[-200:])
+
+
+def install_task(data, home):
+    """Tâche SYSTEM « SavTV-maj-auto » : au démarrage (après 3 min) et chaque jour à 12 h, rattrapée si le PC était éteint."""
+    py, run, rd = _runner(data, home)
+    args = '-X utf8 "%s" appliquer --data "%s" --home "%s"' % (run, data, home)
+    x = os.path.join(rd, 'tache.xml')
+    with open(x, 'w', encoding='utf-16') as f: f.write(TASK_XML.format(py=_xml(py), args=_xml(args), wd=_xml(rd)))
+    _schtasks('/Create', '/F', '/TN', TASK + '-auto', '/XML', x)
+    return True
+
+
+def launch(data, home, force=False):
+    """Bouton : une tâche SYSTEM ponctuelle (elle survit à l'arrêt du service)."""
+    py, run, rd = _runner(data, home)
+    tr = '"%s" -X utf8 "%s" appliquer --data "%s" --home "%s"%s' % (py, run, data, home, ' --force' if force else '')
+    _schtasks('/Create', '/F', '/TN', TASK, '/RU', 'SYSTEM', '/RL', 'HIGHEST', '/SC', 'ONCE', '/ST', '00:00', '/TR', tr)
+    _schtasks('/Run', '/TN', TASK)
+    return True
+
+
+def setup(data, home, port=8899, log=None):
+    """Appelé par l'extension de la page du PC au chargement : contexte + tâche automatique (une fois)."""
+    if _CTX.get('u'): return _CTX['u']
+    u = Updater(data, home, Service(home, port), log=log, port=port)
+    _CTX.update(u=u, data=data, home=home)
+    if os.name == 'nt' and u.state().get('tache') != 2:
+        try: install_task(data, home); u.save(tache=2); u.log('tâche automatique installée')
+        except Exception as e: u.log('tâche automatique', repr(e))
+    return u
+
+
+def request():
+    """Bouton « Mettre à jour » de la page du PC."""
+    u = _CTX.get('u')
+    if not u: return {'ok': False, 'message': 'service de mise à jour absent'}
+    if u.state().get('etape') and time.time() - u.state().get('etape_t', 0) < 1800: return {'ok': True, 'message': 'déjà en cours'}
+    try:
+        m = u.latest()
+        if not u.wanted(m, force=True) and u.state().get('tv_pending') != u.current():
+            return {'ok': True, 'message': 'Sav TV est à jour (%s).' % u.current()}
+        u.step('lancement'); u.save(etape_t=time.time()); launch(_CTX['data'], _CTX['home'], force=True)
+        return {'ok': True, 'message': 'Mise à jour vers %s lancée.' % m['version']}
+    except Exception as e:
+        u.log('bouton', repr(e)); return {'ok': False, 'message': 'Impossible de vérifier pour le moment (Internet ?).'}
+
+
+def status(u=None):
+    u = u or _CTX.get('u')
+    if not u: return {}
+    s = u.state()
+    try:
+        with open(os.path.join(u.dl, 'update.log'), encoding='utf-8') as f: lines = f.read().splitlines()[-12:]
+    except OSError: lines = []
+    tv = s.get('tv_result')
+    busy = s.get('etape') if s.get('etape') and time.time() - s.get('etape_t', 0) < 1800 else ''
+    return {'version': u.current(), 'derniere': s.get('latest'), 'occupe': busy,
+            'verifie': time.strftime('%d/%m/%Y %H:%M', time.localtime(s['last_check'])) if s.get('last_check') else None,
+            'teles': ('en attente (nouvel essai à la prochaine vérification)' if s.get('tv_pending') else
+                      (', '.join('%s : %s' % kv for kv in tv.items()) if isinstance(tv, dict) else None)),
+            'ecartees': s.get('bad', []), 'journal': lines}
+
+
+def tv_hook_default(data):
+    r"""Réinstalle l'appli sur les télés déjà installées (module savtv_tvsetup de DATA\pc)."""
+    pc = os.path.join(data, 'pc')
+    if not os.path.isdir(os.path.join(pc, 'savtv_tvsetup')): return None
+    r = subprocess.run([sys.executable, '-X', 'utf8', '-m', 'savtv_tvsetup', 'redeploy', '--app', os.path.join(data, 'tv-iptv'), '--data', data, '--json'],
+                       cwd=pc, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=1800,
+                       creationflags=NOWIN, stdin=subprocess.DEVNULL, env=dict(os.environ, PYTHONPATH=pc))
+    last = (r.stdout.strip().splitlines() or [''])[-1]
+    try: res = json.loads(last).get('result')
+    except ValueError: res = None
+    if r.returncode and not isinstance(res, dict): raise RuntimeError('redeploy %d : %s' % (r.returncode, (r.stderr or r.stdout)[-300:]))
+    return res if isinstance(res, dict) else {'télés': 'ok'}

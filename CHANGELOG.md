@@ -1,6 +1,6 @@
 # Journal des versions
 
-## 1.9.1 (bêta)
+## 1.9.1
 
 Version de test de la chaîne de construction et des mises à jour.
 

@@ -10,7 +10,9 @@ Le PC sert de serveur : il doit rester allumé quand on regarde. La télé affic
 2. Suivre l'assistant : dossier de vidéos, comptes YouTube et Twitch de la maison, puis la télé.
 3. Sur la télé, ouvrir Sav TV.
 
-Les mises à jour arrivent toutes seules : l'appli PC regarde les Releases au démarrage puis une fois par jour, vérifie le fichier (SHA-256), met à jour le serveur et les télés déjà installées. Le bouton « Mettre à jour » force la vérification. Si la nouvelle version ne démarre pas, l'ancienne revient automatiquement.
+Les mises à jour arrivent toutes seules (seulement les versions publiées, jamais les « bêta ») : l'appli PC regarde les Releases au démarrage puis une fois par jour, vérifie le fichier (SHA-256), met à jour le serveur et les télés déjà installées. Le bouton « Mettre à jour » force la vérification. Si la nouvelle version ne démarre pas, l'ancienne revient automatiquement.
+
+Le logo de ce dépôt est neutre. Pour un logo perso, poser les fichiers dans `C:\ProgramData\SavTV\branding_local\` (même arborescence, par exemple `tv-iptv\icon.png`) : ils sont recopiés après chaque mise à jour.
 
 ## Dossiers
 

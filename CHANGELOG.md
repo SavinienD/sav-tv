@@ -1,5 +1,13 @@
 # Journal des versions
 
+## 2.0.0 (brouillon)
+
+Première version complète à installer chez soi.
+
+- Installeur Windows (Windows 10 et 11) : serveur Sav TV en service Windows, Jellyfin pour vos vidéos, page « Sav TV » sur le PC.
+- Installation de l'appli sur la télé depuis le PC : Samsung, LG, Android TV / Google TV / Fire TV, ou le navigateur de la télé.
+- Après une mise à jour du PC, les télés Samsung et LG sont à jour toutes seules ; l'appli Android TV est réinstallée si besoin.
+
 ## 1.9.1
 
 Version de test de la chaîne de construction et des mises à jour.

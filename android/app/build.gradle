@@ -1,0 +1,82 @@
+plugins {
+    id "com.android.application"
+}
+
+// Signature : fichier hors du dépôt (jamais de secret ici).
+// Par défaut ~/.config/savtv/android-signing.properties (storeFile, storePassword, keyAlias, keyPassword).
+def signingFile = file(System.getenv("SAVTV_SIGNING") ?: "${System.getProperty('user.home')}/.config/savtv/android-signing.properties")
+def signingProps = new Properties()
+if (signingFile.exists()) signingFile.withInputStream { signingProps.load(it) }
+
+android {
+    namespace "fr.savinien.savtv"
+    compileSdk 35
+    buildToolsVersion "34.0.0"
+
+    defaultConfig {
+        applicationId "fr.savinien.savtv"
+        minSdk 21
+        targetSdk 34
+        versionCode((project.findProperty('savtvVersionCode') ?: '7') as int)
+        versionName(project.findProperty('savtvVersion') ?: "1.0.6")
+    }
+
+    // perso   : télés de Savinien (serveur par défaut = son PC 192.168.1.20:8899)
+    // public  : version distribuée (aucune adresse perso ; recherche du serveur sur le réseau de la télé)
+    flavorDimensions "cible"
+    productFlavors {
+        create("perso") {
+            dimension "cible"
+            buildConfigField "String", "DEFAULT_SERVER", "\"\""
+        }
+        create("public") {
+            // icônes/bannière neutres : app/src/public/res (android/tools/logo_public.py), aucun portrait
+            dimension "cible"
+            buildConfigField "String", "DEFAULT_SERVER", "\"\""
+        }
+    }
+
+    signingConfigs {
+        release {
+            if (signingProps["storeFile"]) {
+                storeFile file(signingProps["storeFile"])
+                storePassword signingProps["storePassword"]
+                keyAlias signingProps["keyAlias"]
+                keyPassword signingProps["keyPassword"]
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingProps["storeFile"] ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    lint {
+        abortOnError true
+        checkReleaseBuilds true
+        htmlReport true
+        xmlReport false
+        textReport true
+        textOutput layout.buildDirectory.file("reports/lint.txt").get().asFile   // une variante écrase l'autre : voir aussi reports/lint-results-<variante>.html
+    }
+}
+
+dependencies {
+    def media3 = "1.5.1"
+    implementation "androidx.media3:media3-exoplayer:$media3"
+    implementation "androidx.media3:media3-exoplayer-hls:$media3"
+    implementation "androidx.media3:media3-ui:$media3"
+    implementation "androidx.webkit:webkit:1.12.1"
+}

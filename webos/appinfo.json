@@ -1,0 +1,14 @@
+{
+  "id": "fr.savinien.savtv",
+  "version": "2.0.0",
+  "vendor": "Sav TV",
+  "type": "web",
+  "main": "index.html",
+  "title": "Sav TV",
+  "icon": "webos_icon.png",
+  "largeIcon": "webos_largeIcon.png",
+  "resolution": "1920x1080",
+  "disableBackHistoryAPI": true,
+  "iconColor": "#101014",
+  "requiredACG": []
+}

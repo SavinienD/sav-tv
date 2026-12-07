@@ -1,0 +1,22 @@
+# local
+tools/*.local.json
+__pycache__/
+*.pyc
+dist/
+out/
+.gradle/
+build/
+local.properties
+*.apk
+*.wgt
+*.ipk
+*.p12
+*.jks
+*.keystore
+*.env
+*.log
+signing/
+branding_local/
+installer/cache/
+installer/dist/
+_src/

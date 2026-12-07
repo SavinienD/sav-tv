@@ -1,0 +1,47 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=1920">
+<style>*{box-sizing:border-box}html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:#0b0b10;color:#fff;font-family:Inter,Helvetica,Arial,sans-serif}
+video{position:absolute;left:0;top:0;width:1920px;height:1080px;background:#000}</style>
+<link rel="stylesheet" href="ui.css"><link rel="stylesheet" href="atv.css"></head>
+<body><video id="v" autoplay></video>
+<div id="splash" style="position:fixed;left:0;top:0;width:1920px;height:1080px;background:#0e0e14;z-index:9999;-webkit-transition:opacity .5s;transition:opacity .5s"><img src="assets/splash_logo.jpg" style="position:absolute;left:640px;top:200px;width:640px;height:529px;border-radius:36px"><div style="position:absolute;left:0;width:1920px;top:780px;text-align:center;color:#fff;font:800 64px sans-serif">Sav TV</div></div>
+<script>setTimeout(function(){var s=document.getElementById('splash');if(!s)return;s.style.opacity=0;setTimeout(function(){if(s.parentNode)s.parentNode.removeChild(s)},600)},1400)</script>
+<script>
+/* Télémétrie des erreurs JS -> relais (/log). Écrit en ES5 pur, chargé avant tout le reste. */
+(function(){var B=(function(){try{var s=localStorage.getItem('savtv_server');if(s)return s}catch(e){}return /^https?:/.test(location.protocol)?location.protocol+'//'+location.host+'/':'http://__SAVTV_SERVER__/'})(),n=0;
+function send(t){if(n++>30)return;try{var x=new XMLHttpRequest();x.open('GET',B+'log/'+encodeURIComponent('JSERR '+t));x.send()}catch(e){}}
+window.onerror=function(m,src,l,c,e){send(m+' @'+String(src).split('/').pop()+':'+l+':'+c+(e&&e.stack?' | '+String(e.stack).slice(0,300):''))};
+window.addEventListener('unhandledrejection',function(ev){send('promise '+(ev.reason&&ev.reason.message||ev.reason))});
+window.addEventListener('load',function(){send0()});function send0(){try{var x=new XMLHttpRequest();x.open('GET',B+'log/'+encodeURIComponent('boot ok ua='+navigator.userAgent.slice(0,80)));x.send()}catch(e){}}})();
+</script>
+<script>/* Jeton de l'appli (serveur public) : ajouté aux requêtes XHR vers le serveur Sav TV seulement. */
+(function(){var T='',S='';try{T=localStorage.getItem('savtv_tok')||'';S=localStorage.getItem('savtv_server')||''}catch(e){}if(!T)return;var O=location.protocol+'//'+location.host+'/',o=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){if(typeof u=='string'&&(!/^[a-z]+:/i.test(u)||(S&&u.indexOf(S)==0)||u.indexOf(O)==0))u+=(u.indexOf('?')<0?'?':'&')+'tok='+encodeURIComponent(T);var a=[].slice.call(arguments);a[1]=u;return o.apply(this,a)}})();</script>
+<script src="icons.js"></script>
+<script src="ui.js"></script>
+<script src="tw.js"></script>
+<script src="films.js"></script>
+<script src="mus.js"></script>
+<script src="jf.js"></script>
+<script src="chn.js"></script>
+<script src="sys.js"></script>
+<script src="foyer.js"></script>
+<script src="atv.js"></script>
+<script src="search2.js"></script>
+<script src="ytv.js"></script>
+<script src="keys.js"></script>
+<script>
+/* Mise à l'échelle 720p / 1080p / 4K : la page est dessinée en 1920x1080 puis zoomée. */
+(function(){var w=window.innerWidth||1920,h=window.innerHeight||1080,z=Math.min(w/1920,h/1080);if(Math.abs(z-1)>0.01)document.body.style.zoom=z})();
+/* Touches optionnelles (Tizen détecté) */
+try{['ChannelUp','ChannelDown','0','1','2','3','4','5','6','7','8','9','MediaPlayPause'].forEach(function(k){tizen.tvinputdevice.registerKey(k)})}catch(e){}
+window.SAVIPTV=function(){CHN.open()};
+document.addEventListener('keydown',function(e){if(window.FOYER&&FOYER.on){FOYER.key(e);return}if(window.SRCH&&SRCH.on){SRCH.key(e);return}if(window.JF&&JF.on){JF.key(e);return}if(window.MUS&&MUS.on){MUS.key(e);return}if(ATV.on){ATV.key(e);return}if(FLM.on){FLM.key(e);return}if(CHN.on){CHN.key(e);return}if(TWA.on){TWA.key(e);return}if(SYS.on){SYS.key(e);return}ATV.open()});
+/* L'accueil historique (SYS) devient l'accueil Apple TV ; SYS garde les réglages. */
+SYS.open=function(){SYS.close();ATV.open()};try{SYS.preload&&SYS.preload()}catch(e){}
+if(UI.RL.indexOf('__SAVTV_SERVER__')>=0){(function(){/* paquet non personnalisé : demander l'adresse du serveur */
+var d=document.createElement('div');d.id='srvset';d.style.cssText='position:fixed;left:0;top:0;width:1920px;height:1080px;background:#0e0e14;z-index:9998;color:#fff;font-family:sans-serif';
+d.innerHTML='<div style="position:absolute;left:460px;top:330px;width:1000px"><div style="font-size:56px;font-weight:800">Adresse du serveur Sav TV</div><div style="font-size:28px;opacity:.75;margin:18px 0 36px">Exemple : 192.168.1.20:8899 (affichée par Sav TV sur le PC)</div><input id="srvin" style="width:960px;height:90px;font-size:44px;padding:0 20px;border-radius:16px;border:0" value="192.168.1."><div id="srvmsg" style="font-size:28px;margin-top:24px;color:#ff8a80"></div><div style="font-size:26px;opacity:.6;margin-top:24px">OK : enregistrer</div></div>';
+document.body.appendChild(d);var i=document.getElementById('srvin');i.focus();
+document.addEventListener('keydown',function(e){if(!document.getElementById('srvset'))return;e.stopImmediatePropagation();if(e.keyCode!=13&&e.keyCode!=65376)return;var v=i.value.replace(/^\s+|\s+$/g,'').replace(/\/+$/,'');if(!/^https?:\/\//.test(v))v='http://'+v;if(!/:\d+$/.test(v))v+=':8899';
+ var x=new XMLHttpRequest();x.open('GET',v+'/ping');x.timeout=6000;x.onload=function(){if(x.status==200||x.status==401){localStorage.setItem('savtv_server',v+'/');location.reload()}else document.getElementById('srvmsg').textContent='Le serveur a répondu '+x.status};
+ x.onerror=x.ontimeout=function(){document.getElementById('srvmsg').textContent='Serveur introuvable à cette adresse'};x.send()},true)})()}else ATV.open();
+</script></body></html>

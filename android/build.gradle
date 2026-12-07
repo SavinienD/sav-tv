@@ -1,0 +1,9 @@
+plugins {
+    id "com.android.application" version "8.7.3" apply false
+}
+
+// Sorties de compilation HORS de tv-iptv (le dossier est copié tel quel vers le serveur Oracle par deploy_oracle.py).
+def outRoot = new File(System.getenv("LOCALAPPDATA") ?: System.getProperty("user.home"), "savtv-android-build")
+allprojects {
+    layout.buildDirectory.set(new File(outRoot, project.name))
+}

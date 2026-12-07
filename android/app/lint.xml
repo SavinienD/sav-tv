@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Avertissements volontairement ignorés (appli TV en français, serveur local en http). -->
+<lint>
+    <!-- icône = illustration de Sav TV (même image que l'appli Samsung), pas une silhouette -->
+    <issue id="IconLauncherShape" severity="ignore" />
+    <!-- Android TV : la bannière 320x180 ne se fournit qu'en drawable-xhdpi -->
+    <issue id="IconMissingDensityFolder" severity="ignore" />
+    <!-- appli uniquement en français -->
+    <issue id="SetTextI18n" severity="ignore" />
+    <!-- télé : toujours en paysage -->
+    <issue id="DiscouragedApi" severity="ignore" />
+    <!-- le serveur Sav TV (PC / Raspberry Pi) et beaucoup de flux de chaînes sont en http -->
+    <issue id="InsecureBaseConfiguration" severity="ignore" />
+    <!-- attributs ignorés sans dommage sur les vieux Android -->
+    <issue id="UnusedAttribute" severity="ignore" />
+    <!-- aucune sauvegarde (allowBackup=false) : rien à décrire pour Android 12+ -->
+    <issue id="DataExtractionRules" severity="ignore" />
+</lint>

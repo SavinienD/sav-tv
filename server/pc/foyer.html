@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sav TV — Mon foyer</title>
+<link rel="icon" href="/app/icon.png">
+<style>
+:root{--bg:#0b0b10;--card:#16161f;--card2:#1e1e2a;--line:#2a2a38;--txt:#f4f4f8;--mut:#9a9aab;--acc:#FF4F6E;--tw:#9146FF;--yt:#FF0033;--ok:#2BD67B}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.45 "Segoe UI Variable","Segoe UI",Inter,system-ui,sans-serif}
+header{display:flex;align-items:center;gap:18px;padding:28px 40px 8px}
+header img{width:64px;height:64px;border-radius:16px;object-fit:cover}
+header h1{margin:0;font-size:30px;font-weight:700;letter-spacing:-.5px}header .sub{color:var(--mut);font-size:15px}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(460px,1fr));gap:22px;padding:22px 40px 60px;max-width:1500px}
+section{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:24px 26px}
+section h2{margin:0 0 4px;font-size:21px;display:flex;align-items:center;gap:10px}section h2 .dot{width:12px;height:12px;border-radius:6px}
+.hint{color:var(--mut);font-size:14px;margin:0 0 16px}
+label{display:block;font-size:13px;color:var(--mut);margin:14px 0 6px}
+input[type=text],select{width:100%;background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:12px;padding:11px 14px;font:inherit;outline:none}
+input[type=text]:focus,select:focus{border-color:var(--acc)}
+.row{display:flex;gap:10px;align-items:center}.row>input{flex:1}
+button{font:inherit;font-weight:600;border:0;border-radius:12px;padding:10px 16px;cursor:pointer;background:var(--card2);color:var(--txt);border:1px solid var(--line)}
+button:hover{filter:brightness(1.15)}button.p{background:var(--acc);border-color:var(--acc)}button.tw{background:var(--tw);border-color:var(--tw)}button.s{padding:6px 11px;font-size:13px}
+button:disabled{opacity:.5;cursor:default}
+.code{font:800 44px/1 "Cascadia Mono",Consolas,monospace;letter-spacing:8px;background:#0e0e15;border:2px dashed var(--tw);border-radius:16px;padding:18px 22px;text-align:center;margin:12px 0}
+.acct{display:flex;align-items:center;gap:14px;background:var(--card2);border-radius:14px;padding:12px 14px}
+.acct img{width:52px;height:52px;border-radius:26px}.acct .n{font-weight:700;font-size:18px}.acct .m{color:var(--mut);font-size:13px}
+.list{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px;margin-top:10px;max-height:340px;overflow:auto;padding-right:4px}
+.it{display:flex;align-items:center;gap:10px;background:var(--card2);border-radius:12px;padding:7px 8px 7px 7px;min-width:0}
+.it img,.it .ph{width:36px;height:36px;border-radius:18px;flex:none;background:#2c2c3a;object-fit:cover}
+.it .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}.it .t small{display:block;color:var(--mut);font-size:12px;overflow:hidden;text-overflow:ellipsis}
+.it .x{background:none;border:0;color:var(--mut);padding:2px 6px;font-size:18px;line-height:1}.it .x:hover{color:var(--acc)}
+.res{margin-top:8px;display:flex;flex-direction:column;gap:6px}.res .it{padding:8px 10px}.res .it button{flex:none}
+.drop{margin-top:16px;border:2px dashed var(--line);border-radius:16px;padding:22px;text-align:center;color:var(--mut);transition:.15s}
+.drop.on{border-color:var(--yt);background:#24121a;color:var(--txt)}.drop b{color:var(--txt)}
+details{margin-top:10px;color:var(--mut);font-size:14px}details summary{cursor:pointer;color:var(--txt)}details ol{margin:8px 0 0 0;padding-left:20px}
+.badge{display:inline-block;background:var(--card2);border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:13px;color:var(--mut)}
+.toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:#24242f;border:1px solid var(--line);padding:12px 20px;border-radius:14px;opacity:0;transition:.25s;pointer-events:none;max-width:80vw}
+.toast.on{opacity:1}.toast.err{border-color:var(--acc)}
+.empty{color:var(--mut);font-size:14px;padding:8px 2px}
+.live{display:inline-block;background:var(--acc);color:#fff;font-size:10px;font-weight:800;border-radius:4px;padding:1px 5px;margin-left:6px;vertical-align:1px}
+</style></head><body>
+<header><img src="/app/icon.png" alt=""><div><h1>Mon foyer <span id="hname" style="color:var(--mut);font-weight:500"></span></h1><div class="sub">Les comptes et les goûts de ta maison, utilisés par Sav TV sur la télé.</div></div></header>
+<main>
+<section id="s-foyer"><h2><span class="dot" style="background:var(--acc)"></span>Le foyer</h2>
+ <p class="hint">Ces réglages valent pour toutes les télés de la maison.</p>
+ <label for="nom">Nom du foyer</label><div class="row"><input id="nom" type="text" maxlength="60" placeholder="ex. Chez Papa et Maman"><button id="nomok">Enregistrer</button></div>
+ <div class="row" style="gap:16px"><div style="flex:1"><label for="langue">Langue des lives Twitch</label><select id="langue"></select></div>
+ <div style="flex:1"><label for="pays">Pays</label><select id="pays"></select></div></div>
+</section>
+
+<section id="s-tw"><h2><span class="dot" style="background:var(--tw)"></span>Twitch</h2>
+ <p class="hint">Connecte le compte Twitch du foyer : ses chaînes suivies deviennent la rangée « Tes streamers ».</p>
+ <div id="twbox"></div>
+ <label for="twq">Ajouter un streamer à la main</label><div class="row"><input id="twq" type="text" placeholder="Nom ou lien twitch.tv/…"><button id="twgo">Chercher</button></div>
+ <div class="res" id="twres"></div>
+ <label>Tes streamers <span class="badge" id="twn">0</span></label><div class="list" id="twlist"></div>
+</section>
+
+<section id="s-yt"><h2><span class="dot" style="background:var(--yt)"></span>YouTube</h2>
+ <p class="hint">Les chaînes du foyer remplissent les rangées YouTube de Sav TV (vidéos lues sans pub).</p>
+ <label for="ytq">Chercher une chaîne</label><div class="row"><input id="ytq" type="text" placeholder="Nom, @pseudo ou lien youtube.com/…"><button id="ytgo">Chercher</button></div>
+ <div class="res" id="ytres"></div>
+ <div class="drop" id="drop"><b>Importer tes abonnements YouTube</b><br>Glisse ici le fichier <b>subscriptions.csv</b> ou <a href="#" id="pick" style="color:var(--txt)">choisis-le</a>.<input type="file" id="file" accept=".csv,text/csv" hidden></div>
+ <details><summary>Comment obtenir subscriptions.csv ?</summary><ol>
+  <li>Va sur <a href="https://takeout.google.com/" target="_blank" rel="noopener" style="color:var(--txt)">takeout.google.com</a> avec le compte Google du foyer.</li>
+  <li>Clique « Tout désélectionner », puis coche seulement « YouTube et YouTube Music ».</li>
+  <li>« Tous les types de données YouTube inclus » : ne garde que « abonnements ».</li>
+  <li>Exporte, télécharge le .zip, ouvre-le : le fichier est dans Takeout › YouTube et YouTube Music › abonnements.</li></ol></details>
+ <label>Chaînes du foyer <span class="badge" id="ytn">0</span> <button class="s" id="ytclear" style="float:right;margin-top:-6px">Tout retirer</button></label><div class="list" id="ytlist"></div>
+</section>
+
+<section id="s-mus"><h2><span class="dot" style="background:var(--ok)"></span>Musique</h2>
+ <p class="hint">Le pays choisit les tops YouTube Music, Spotify et Deezer de l'onglet Musique.</p>
+ <label for="mpays">Pays du top</label><select id="mpays"></select>
+ <label>Favoris <span class="badge" id="mfn">0</span></label><div class="list" id="mfav"></div>
+ <p class="hint" style="margin-top:10px">Ajoute un favori depuis la télé : pendant un morceau, appuie sur ▲.</p>
+</section>
+</main>
+<div class="toast" id="toast"></div>
+<script>
+(function(){
+var TOK=new URLSearchParams(location.search).get('tok')||'',BASE='/foyer/',P=null,twTimer=null,LANG={fr:'Français',en:'English',es:'Español',it:'Italiano',de:'Deutsch',pt:'Português',nl:'Nederlands',ar:'العربية'};
+function $(id){return document.getElementById(id)}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function url(p,q){var u=BASE+p,qs=new URLSearchParams(q||{});if(TOK)qs.set('tok',TOK);var s=qs.toString();return s?u+'?'+s:u}
+function api(p,q,opt){return fetch(url(p,q),opt).then(function(r){return r.json().catch(function(){return {ok:0,err:'réponse illisible ('+r.status+')'}}).then(function(j){if(!r.ok&&!j.err)j.err='erreur '+r.status;if(!r.ok)j.ok=0;return j})}).catch(function(){return {ok:0,err:'Sav TV ne répond pas : le PC serveur est-il allumé ?'}})}
+function toast(t,err){var e=$('toast');e.textContent=t;e.className='toast on'+(err?' err':'');clearTimeout(e._t);e._t=setTimeout(function(){e.className='toast'},3500)}
+function img(u,cls){return u?'<img src="'+esc('/img?m=cover&w=72&h=72&u='+encodeURIComponent(u)+(TOK?'&tok='+encodeURIComponent(TOK):''))+'" alt="" loading="lazy">':'<span class="ph"></span>'}
+function load(){return api('profil.json').then(function(d){if(d&&d.v){P=d;render()}else toast(d.err||'profil illisible',1)})}
+function render(){
+ $('hname').textContent=P.foyer?'· '+P.foyer:'';if(document.activeElement!==$('nom'))$('nom').value=P.foyer||'';
+ $('langue').value=P.langue;$('pays').value=P.pays;$('mpays').value=P.musique.pays_effectif;
+ // Twitch
+ var t=P.twitch,b=$('twbox');
+ if(t.connecte&&t.compte){clearInterval(twTimer);twTimer=null;
+  b.innerHTML='<div class="acct">'+img(t.compte.img)+'<div style="flex:1"><div class="n">'+esc(t.compte.nom||t.compte.login)+'</div><div class="m">Compte Twitch connecté · '+t.suivis.length+' chaîne(s) suivie(s)</div></div><button id="twsync" class="s">Mettre à jour</button><button id="twout" class="s">Déconnecter</button></div>';
+  $('twsync').onclick=function(){this.disabled=true;api('tw/sync').then(function(r){toast(r.ok?r.n+' chaînes suivies lues':r.err,!r.ok);load()})};
+  $('twout').onclick=function(){if(confirm('Déconnecter le compte Twitch de Sav TV ?'))api('tw/deconnecter').then(load)};
+ }else if(!twTimer){b.innerHTML='<button class="tw" id="twin">Connecter le compte Twitch</button>';$('twin').onclick=twConnect}
+ var L=t.streamers||[],S={},D=t.details||{};(t.suivis||[]).forEach(function(s){S[s.login]=s});
+ $('twn').textContent=L.length;$('twlist').innerHTML=L.length?L.map(function(l){var s=D[l]||S[l]||{};return '<div class="it">'+img(s.img)+'<div class="t">'+esc(s.nom||l)+'<small>'+(S[l]?'suivi sur Twitch':'ajouté à la main')+'</small></div><button class="x" title="Retirer" data-tw="'+esc(l)+'">×</button></div>'}).join(''):'<div class="empty">Aucun streamer pour l\'instant.</div>';
+ // YouTube
+ var C=P.youtube.chaines||[];$('ytn').textContent=C.length;$('ytclear').style.display=C.length?'':'none';
+ $('ytlist').innerHTML=C.length?C.map(function(c){return '<div class="it">'+img(c.img)+'<div class="t">'+esc(c.nom||c.id)+'<small>'+(c.src=='takeout'?'importée':'ajoutée')+'</small></div><button class="x" title="Retirer" data-yt="'+esc(c.id)+'">×</button></div>'}).join(''):'<div class="empty">Aucune chaîne : cherche-en une ou importe tes abonnements.</div>';
+ // Musique
+ var F=P.musique.favoris||[];$('mfn').textContent=F.length;
+ $('mfav').innerHTML=F.length?F.map(function(f){return '<div class="it">'+img(f.img)+'<div class="t">'+esc(f.t)+'<small>'+esc(f.a)+'</small></div><button class="x" title="Retirer" data-mf="'+esc(f.id)+'">×</button></div>'}).join(''):'<div class="empty">Pas encore de favori.</div>';
+}
+function twConnect(){var b=$('twbox');b.innerHTML='<div class="empty">Demande d\'un code à Twitch…</div>';
+ api('tw/code').then(function(r){if(!r.code){b.innerHTML='<button class="tw" id="twin">Réessayer</button>';$('twin').onclick=twConnect;toast(r.err||'Twitch ne répond pas',1);return}
+  b.innerHTML='<div>1. Ouvre <a href="'+esc(r.url)+'" target="_blank" rel="noopener" style="color:var(--txt);font-weight:700">twitch.tv/activate</a> (connecte-toi avec le compte du foyer)<br>2. Tape ce code :</div><div class="code">'+esc(r.code)+'</div><div class="hint" id="twst">En attente de la validation sur Twitch…</div><button class="s" id="twcancel">Annuler</button>';
+  $('twcancel').onclick=function(){clearInterval(twTimer);twTimer=null;render()};
+  clearInterval(twTimer);twTimer=setInterval(function(){api('tw/etat').then(function(e){
+   if(e.etat=='ok'){clearInterval(twTimer);twTimer=null;toast('Twitch connecté : '+((e.compte&&e.compte.nom)||''));setTimeout(load,1500);load()}
+   else if(e.etat=='expire'||e.etat=='refuse'){clearInterval(twTimer);twTimer=null;b.innerHTML='<div class="hint">'+(e.etat=='refuse'?'Connexion refusée sur Twitch.':'Le code a expiré.')+'</div><button class="tw" id="twin">Recommencer</button>';$('twin').onclick=twConnect}
+   else if($('twst'))$('twst').textContent='En attente de la validation sur Twitch… (code valable encore '+Math.ceil(e.expire_s/60)+' min)'})},5000)})}
+function results(box,list,kind){box.innerHTML=list.length?list.map(function(x,i){var sub=kind=='yt'?[x.pseudo,x.abonnes].filter(Boolean).join(' · '):(x.abonnes!=null?x.abonnes.toLocaleString('fr-FR')+' abonnés':'')+(x.live?'<span class="live">LIVE</span>':'');
+ return '<div class="it">'+img(x.img)+'<div class="t">'+esc(x.nom)+'<small>'+(kind=='yt'?esc(sub):sub)+'</small></div><button class="s p" data-add="'+i+'">Ajouter</button></div>'}).join(''):'<div class="empty">Aucun résultat.</div>';
+ box.onclick=function(ev){var i=ev.target.getAttribute('data-add');if(i==null)return;var x=list[+i];ev.target.disabled=true;
+  (kind=='yt'?api('yt/ajouter',{id:x.id,nom:x.nom,img:x.img}):api('tw/ajouter',{login:x.login})).then(function(r){toast(r.ok?(x.nom+' ajouté'):r.err,!r.ok);ev.target.textContent=r.ok?'Ajouté ✓':'Ajouter';load()})}}
+function search(kind){var q=$(kind+'q').value.trim(),box=$(kind+'res');if(!q)return;box.innerHTML='<div class="empty">Recherche…</div>';
+ api(kind+'/cherche',{q:q}).then(function(r){if(Array.isArray(r))results(box,r,kind);else{box.innerHTML='';toast(r.err||'recherche impossible',1)}})}
+$('twgo').onclick=function(){search('tw')};$('ytgo').onclick=function(){search('yt')};
+$('twq').onkeydown=function(e){if(e.key=='Enter')search('tw')};$('ytq').onkeydown=function(e){if(e.key=='Enter')search('yt')};
+document.body.addEventListener('click',function(ev){var t=ev.target,v;
+ if((v=t.getAttribute('data-tw'))!=null)api('tw/retirer',{login:v}).then(load);
+ else if((v=t.getAttribute('data-yt'))!=null)api('yt/retirer',{id:v}).then(load);
+ else if((v=t.getAttribute('data-mf'))!=null)api('mus/fav/retirer',{id:v}).then(load)});
+$('ytclear').onclick=function(){if(confirm('Retirer toutes les chaînes YouTube du foyer ?'))api('yt/vider').then(load)};
+$('nomok').onclick=function(){api('reglages',{foyer:$('nom').value}).then(function(r){toast(r.v?'Nom enregistré':r.err,!r.v);load()})};
+$('nom').onkeydown=function(e){if(e.key=='Enter')$('nomok').click()};
+$('langue').onchange=function(){api('reglages',{langue:this.value}).then(load)};
+$('pays').onchange=function(){api('reglages',{pays:this.value}).then(load)};
+$('mpays').onchange=function(){api('mus/pays',{c:this.value}).then(function(r){toast(r.ok?'Top musique : '+r.nom:r.err,!r.ok);load()})};
+// import Takeout
+function upload(f){if(!f)return;if(f.size>4*1024*1024){toast('Fichier trop gros (4 Mo max)',1);return}
+ toast('Import de '+f.name+'…');f.arrayBuffer().then(function(buf){return api('yt/import',null,{method:'POST',headers:{'Content-Type':'text/plain'},body:buf})}).then(function(r){
+  toast(r.ok?(r.ajoutees+' chaîne(s) ajoutée(s) sur '+r.lus+' abonnement(s) lus'):r.err,!r.ok);load();setTimeout(load,8000)})}
+var d=$('drop');['dragenter','dragover'].forEach(function(n){d.addEventListener(n,function(e){e.preventDefault();d.classList.add('on')})});
+['dragleave','drop'].forEach(function(n){d.addEventListener(n,function(e){e.preventDefault();d.classList.remove('on')})});
+d.addEventListener('drop',function(e){upload(e.dataTransfer.files[0])});
+$('pick').onclick=function(e){e.preventDefault();$('file').click()};$('file').onchange=function(){upload(this.files[0]);this.value=''};
+// listes de choix
+Object.keys(LANG).forEach(function(k){$('langue').insertAdjacentHTML('beforeend','<option value="'+k+'">'+LANG[k]+'</option>')});
+api('mus/pays.json').then(function(L){(L||[]).forEach(function(p){var o='<option value="'+p.c+'">'+esc(p.nom)+'</option>';$('pays').insertAdjacentHTML('beforeend',o);$('mpays').insertAdjacentHTML('beforeend',o)});load()});
+setInterval(function(){if(!twTimer&&!document.hidden)load()},30000);
+})();
+</script></body></html>

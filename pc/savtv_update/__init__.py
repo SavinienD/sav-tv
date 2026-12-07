@@ -388,8 +388,17 @@ def _runner(data, home):
 
 
 def _schtasks(*a):
-    r = subprocess.run(['schtasks'] + list(a), capture_output=True, text=True, timeout=60, creationflags=NOWIN, stdin=subprocess.DEVNULL)
-    if r.returncode: raise RuntimeError('tâche planifiée : ' + (r.stderr or r.stdout).strip()[-200:])
+    """schtasks répond dans la page de code OEM de la console (« Erreur\xff: ») : lecture en octets puis décodage tolérant."""
+    r = subprocess.run(['schtasks'] + list(a), capture_output=True, timeout=60, creationflags=NOWIN, stdin=subprocess.DEVNULL)
+    enc = 'oem' if os.name == 'nt' else 'utf-8'
+    out = (r.stderr or r.stdout or b'').decode(enc, 'replace').strip()
+    if r.returncode: raise RuntimeError('tâche planifiée : ' + out[-200:])
+    return out
+
+
+def task_exists(name=TASK + '-auto'):
+    try: _schtasks('/Query', '/TN', name); return True
+    except Exception: return False
 
 
 def install_task(data, home):
@@ -412,14 +421,23 @@ def launch(data, home, force=False):
 
 
 def setup(data, home, port=8899, log=None):
-    """Appelé par l'extension de la page du PC au chargement : contexte + tâche automatique (une fois)."""
+    """Appelé par l'extension de la page du PC : contexte, et tâche automatique créée UNE fois (normalement par l'installeur)."""
     if _CTX.get('u'): return _CTX['u']
     u = Updater(data, home, Service(home, port), log=log, port=port)
     _CTX.update(u=u, data=data, home=home)
-    if os.name == 'nt' and u.state().get('tache') != 2:
-        try: install_task(data, home); u.save(tache=2); u.log('tâche automatique installée')
-        except Exception as e: u.log('tâche automatique', repr(e))
+    s = u.state()
+    if os.name == 'nt' and s.get('tache') != 2 and time.time() - s.get('tache_essai', 0) > DAY:
+        u.save(tache_essai=time.time())   # noté avant l'essai : jamais plus d'un essai par jour, même en cas d'échec
+        threading.Thread(target=_ensure_task, args=(u, data, home), daemon=True, name='savtv-tache').start()
     return u
+
+
+def _ensure_task(u, data, home):
+    try:
+        if not task_exists(): install_task(data, home); u.log('tâche automatique installée')
+        u.save(tache=2)
+    except Exception as e:
+        u.log('tâche automatique', str(e)[:200])
 
 
 def request():
@@ -454,14 +472,16 @@ def status(u=None):
 
 
 def tv_hook_default(data):
-    r"""Réinstalle l'appli sur les télés déjà installées (savtv_update.teles, avec le savtv_tvsetup de DATA\pc)."""
-    if not os.path.isdir(os.path.join(data, 'pc', 'savtv_tvsetup')): return None
-    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    r = subprocess.run([sys.executable, '-X', 'utf8', '-m', 'savtv_update.teles', '--data', data],
-                       cwd=here, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=1800,
-                       creationflags=NOWIN, stdin=subprocess.DEVNULL, env=dict(os.environ, PYTHONPATH=here, PYTHONIOENCODING='utf-8'))
-    last = (r.stdout.strip().splitlines() or [''])[-1]
-    try: res = json.loads(last).get('result')
-    except ValueError: res = None
-    if not isinstance(res, dict): raise RuntimeError('télés %d : %s' % (r.returncode, (r.stderr or r.stdout)[-300:]))
+    r"""Remet à niveau les télés déjà installées : python -m savtv_tvsetup redeploy --app --data --json (module de DATA\pc)."""
+    pc = os.path.join(data, 'pc')
+    if not os.path.isdir(os.path.join(pc, 'savtv_tvsetup')): return None
+    env = dict(os.environ, PYTHONPATH=pc, PYTHONIOENCODING='utf-8', SAVTV_TVSETUP_DATA=os.path.join(data, 'tvsetup'))
+    r = subprocess.run([sys.executable, '-X', 'utf8', '-m', 'savtv_tvsetup', 'redeploy', '--app', os.path.join(data, 'tv-iptv'), '--data', data, '--json'],
+                       cwd=pc, capture_output=True, timeout=1800, creationflags=NOWIN, stdin=subprocess.DEVNULL, env=env)
+    res = None
+    for line in reversed(r.stdout.decode('utf-8', 'replace').strip().splitlines()):
+        try: d = json.loads(line)
+        except ValueError: continue
+        if isinstance(d, dict) and 'result' in d: res = d['result']; break
+    if not isinstance(res, dict): raise RuntimeError('télés %d : %s' % (r.returncode, (r.stderr or r.stdout).decode('utf-8', 'replace')[-300:]))
     return res or None

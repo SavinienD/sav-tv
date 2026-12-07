@@ -2,5 +2,5 @@
 useDefault = true
 
 [[allowlists]]
-description = "certificats publics du SDK Tizen (voir PROVENANCE.md), sommes SHA-256 des images, clé factice des tests"
-paths = ['''tvsetup/savtv_tvsetup/tizen/sdk/.*''', '''branding/images\.json''', '''tvsetup/tests/test_webos\.py''']
+description = "certificats publics du SDK Tizen (voir PROVENANCE.md), sommes SHA-256 des images, clés et certificat de TEST jetables (voir tests/fixtures/tizen/README.md)"
+paths = ['''tvsetup/savtv_tvsetup/tizen/sdk/.*''', '''branding/images\.json''', '''tvsetup/tests/test_webos\.py''', '''tvsetup/tests/fixtures/tizen/test-author\.p12''']

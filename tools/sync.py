@@ -15,7 +15,7 @@ APP_SKIP = ['*.bak*', '*.tmp', 'author-signature.xml', 'signature*.xml', 'deploy
 SERVER_FILES = ['*.py', 'chaines_base.json', 'ytv_jsc.js', 'pc/*.html', 'pc/*.js', 'pc/*.css', 'pc/*.png', 'pc/*.svg']
 SERVER_SKIP = ['install_tv.py', 'tv_deploy.py', 'vol_watch.py', 'jf_ensure.py', 'jf_hooks.py', '*_wait.py', '*_wait[0-9].py']
 SERVER_SEED = ['chaines.json', 'epg.json', 'colors.json']   # caches publics posés à la 1re installation
-TVSETUP_FILES = ['README.md', 'savtv_tvsetup/**', 'scripts/*', 'tests/*']
+TVSETUP_FILES = ['README.md', 'savtv_tvsetup/**', 'scripts/*', 'tests/**']
 TVSETUP_SKIP = ['protected.json', '*/protected.json', 'tvs.json', '*.pyc', '*.log']
 INSTALLER_FILES = ['build.py', 'RUNTIME', 'installer/*', 'launcher/launcher.c', 'launcher/launcher.exe', 'service/*', 'pc/**', 'tools/**']
 INSTALLER_SKIP = ['pc/version.txt', 'pc/runtime.txt', '*.log', '*.obj', 'launcher/*.obj', 'pc/savtv_update/**', 'pc/plugins/update.py', 'pc/admin/plugins/update.js']
@@ -38,6 +38,7 @@ RULES = [
     ('android/app/build.gradle', r'versionName ("[^"]+")', r"versionName(project.findProperty('savtvVersion') ?: \1)"),
     ('android/**', r'192\.168\.\d+\.\d+', '192.168.1.20'),
     ('tvsetup/**', r'192\.168\.0\.\d+', '192.168.1.20'),
+    ('tvsetup/savtv_tvsetup/guides/*.md', r'(?i)pr[ée]venez Savinien', 'ouvrez une issue sur la page GitHub de Sav TV'),
     ('android/build.ps1', r'[A-Za-z]:\\Users\\[^\\]+\\[\w.-]+\\android\\build\.ps1', r'android\\build.ps1'),
     ('installer/build.py', r'(?s)\nPATCHES = \[\n.*?\n\]\n', '\nPATCHES = []   # sources déjà nettoyées par tools/sync.py\n'),
     ('installer/build.py', r'(?s)    allowed = \{.*?\}\n(?=    (?:#|bad))', '    allowed = set()\n'),

@@ -134,13 +134,45 @@ class UpdaterTest(unittest.TestCase):
     def test_teles_module(self):
         pk = os.path.join(self.data, 'pc', 'savtv_tvsetup'); os.makedirs(pk)
         with open(os.path.join(pk, '__init__.py'), 'w', encoding='utf-8') as f: f.write('')
-        with open(os.path.join(pk, 'common.py'), 'w', encoding='utf-8') as f:
-            f.write("def load_state(): return {'a': {'name': 'Salon', 'ip': '1'}, 'b': {'name': 'Chambre', 'ip': '2'}, 'c': {'name': 'Perso', 'ip': '3'}}\n"
-                    "def is_protected(tv): return tv['ip'] == '3'\n"
-                    "def null_reporter(ev): pass\n")
-        with open(os.path.join(pk, 'installer.py'), 'w', encoding='utf-8') as f:
-            f.write("def install(tv, report=None):\n    if tv['ip'] == '2': raise OSError('éteinte')\n    return {'status': 'ok'}\n")
-        self.assertEqual(su.tv_hook_default(self.data), {'Salon': 'ok', 'Chambre': 'en_attente', 'Perso': 'ignorée'})
+        with open(os.path.join(pk, '__main__.py'), 'w', encoding='utf-8') as f:
+            f.write("import json, os, sys\n"
+                    "a = sys.argv[1:]\n"
+                    "assert a[0] == 'redeploy' and '--json' in a and a[a.index('--data') + 1]\n"
+                    "assert os.environ['SAVTV_TVSETUP_DATA'].endswith('tvsetup')\n"
+                    "print(json.dumps({'step': 'scan', 'status': 'run'}))\n"
+                    "print(json.dumps({'result': {'Salon': 'ok', 'Chambre': 'en_attente', 'Télé LG': 'ok'}}))\n")
+        self.assertEqual(su.tv_hook_default(self.data), {'Salon': 'ok', 'Chambre': 'en_attente', 'Télé LG': 'ok'})
+
+    def test_fichiers_du_foyer_gardes(self):
+        perso = {('tv-relais', 'jellyfin_key.json'): '{"k": 1}', ('tv-relais', 'a_voir.json'): '[]', ('tv-relais', 'tv_token.txt'): 'x',
+                 ('profil.json',): '{"p": 1}', ('accounts', 'jetons.json'): '{"t": 1}', ('jellyfin_key.json',): '{"k": 2}'}
+        for p, v in perso.items():
+            os.makedirs(os.path.join(self.data, *p[:-1]), exist_ok=True)
+            with open(os.path.join(self.data, *p), 'w') as f: f.write(v)
+        self.pub('1.1.0'); self.assertEqual(self.u.run()['etat'], 'mis_a_jour')
+        self.pub('1.2.0', broken=True); self.assertEqual(self.u.run()['etat'], 'retour_arriere')
+        for p, v in perso.items(): self.assertEqual(rd(self.data, *p), v)
+
+    def test_tache_une_fois(self):
+        calls = []
+        class R:
+            def __init__(self, code, out): self.returncode, self.stdout, self.stderr = code, b'', out
+        def fake_run(cmd, **kw):
+            calls.append(cmd[:2])
+            if cmd[1] == '/Query': return R(1, 'Erreur\xa0: le système ne trouve pas'.encode('cp850'))
+            return R(1, 'Erreur\xa0: accès refusé'.encode('cp850'))
+        real = su.subprocess.run; su.subprocess.run = fake_run; su._CTX.clear()
+        old_name = su.os.name
+        try:
+            su.os.name = 'nt'
+            for _ in range(3):
+                su._CTX.clear(); su.setup(self.data, '', 8899)
+                for th in threading.enumerate():
+                    if th.name == 'savtv-tache': th.join(5)
+        finally:
+            su.os.name = old_name; su.subprocess.run = real; su._CTX.clear()
+        self.assertEqual(calls, [['schtasks', '/Query'], ['schtasks', '/Create']])   # un seul essai par jour, sans plantage de décodage
+        self.assertIn('tâche automatique', rd(self.data, 'updates', 'update.log'))
 
     def test_somme_fausse(self):
         self.pub('1.1.0', bad_sum=True)

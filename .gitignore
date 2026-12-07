@@ -21,3 +21,4 @@ installer/cache/
 installer/dist/
 _src/
 tvsetup/tools/
+!tvsetup/tests/fixtures/tizen/test-author.p12

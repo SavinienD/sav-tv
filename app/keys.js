@@ -15,12 +15,13 @@ function act(n,e){
  if(n=='ColorF2Yellow'){closeAll();CHN.open(null,true);return true}
  if(n=='ColorF3Blue'||n=='Tools'||n=='Menu'){closeAll();SYS.openSet('Mode image');return true}
  if(n=='Source'){closeAll();SYS.openSet('Entrée');return true}
- if((n=='ChannelUp'||n=='ChannelDown')&&!CHN.on){closeAll();CHN.open(null,true);return true}
+ if((n=='ChannelUp'||n=='ChannelDown')&&!CHN.on&&!(window.GUIDE2&&GUIDE2.on)){closeAll();CHN.open(null,true);return true}
+ if(n=='Guide'&&window.GUIDE2){closeAll();GUIDE2.open();return true}
  if(n=='Info'||n=='Guide'||n=='ChannelList'){if(CHN.on)return false;closeAll();CHN.open();return true}
  if((FLM.on||(window.MUS&&MUS.on))&&/^Media/.test(n))return false;if(n=='MediaPlayPause'||n=='MediaPlay'||n=='MediaPause'){var V=v();if(V&&V.src){if(V.paused||n=='MediaPlay')V.play();else V.pause()}return true}
  if(n=='MediaStop'){var V2=v();if(V2)V2.pause();return true}
  return false}
-function closeAll(){try{if(window.AIDE&&AIDE.on)AIDE.close()}catch(e){}try{if(window.FOYER&&FOYER.on)FOYER.close()}catch(e){}try{if(window.MUS&&MUS.on)MUS.close()}catch(e){}try{if(window.JF&&JF.on)JF.close()}catch(e){}try{if(CHN.on)CHN.close()}catch(e){}try{if(FLM.on)FLM.close()}catch(e){}try{if(TWA.on)TWA.close()}catch(e){}try{if(SYS.on)SYS.close()}catch(e){}try{if(ATV.on)ATV.close()}catch(e){}try{if(window.SRCH)SRCH.close()}catch(e){}}
+function closeAll(){try{if(window.GUIDE2&&GUIDE2.on)GUIDE2.close()}catch(e){}try{if(window.AIDE&&AIDE.on)AIDE.close()}catch(e){}try{if(window.FOYER&&FOYER.on)FOYER.close()}catch(e){}try{if(window.MUS&&MUS.on)MUS.close()}catch(e){}try{if(window.JF&&JF.on)JF.close()}catch(e){}try{if(CHN.on)CHN.close()}catch(e){}try{if(FLM.on)FLM.close()}catch(e){}try{if(TWA.on)TWA.close()}catch(e){}try{if(SYS.on)SYS.close()}catch(e){}try{if(ATV.on)ATV.close()}catch(e){}try{if(window.SRCH)SRCH.close()}catch(e){}}
 document.addEventListener('keydown',function(e){var n=K[e.keyCode];if(n&&act(n,e)){e.stopImmediatePropagation();e.preventDefault()}},true);
 /* Barre de volume Sav TV (la barre Samsung reste aussi : non désactivable) */
 var bar;function showVol(){try{var a=tizen.tvaudiocontrol,vol=a.getVolume(),m=a.isMute();
@@ -28,5 +29,5 @@ var bar;function showVol(){try{var a=tizen.tvaudiocontrol,vol=a.getVolume(),m=a.
  bar.innerHTML=(m?'\uD83D\uDD07 Muet':'\uD83D\uDD0A Volume '+vol)+'<div style="margin-top:14px;height:12px;border-radius:6px;background:rgba(255,255,255,.15)"><div style="height:12px;border-radius:6px;width:'+(m?0:vol)+'%;background:#FF4F6E"></div></div>';
  bar.style.opacity=1;clearTimeout(bar.t);bar.t=setTimeout(function(){bar.style.opacity=0},2500)}catch(e){}}
 try{tizen.tvaudiocontrol.setVolumeChangeListener(function(){showVol()})}catch(e){}
-window.SAVKEYS={ok:ok,ko:ko,showVol:showVol};
+window.SAVKEYS={act:act,closeAll:closeAll,ok:ok,ko:ko,showVol:showVol};
 })();

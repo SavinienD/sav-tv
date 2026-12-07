@@ -9,17 +9,23 @@ jellyfin_key.json (non versionné) n'est jamais envoyé à la télé ; les URL d
   jf/sub/<id>/<ms>/<i>.json        sous-titres texte -> [[début, fin, texte], ...]
   jf/prog?ev=start|progress|stop&id=&ms=&ps=&pos=&pause=&m=   progression -> /Sessions/Playing
 Images : u=jf:<id>/<Primary|Backdrop|Thumb|Logo>/<tag> dans la route /img du relais (img_ok / img_bytes)."""
-import json, os, re, threading, time, urllib.error, urllib.parse, urllib.request
+import json, math, os, re, threading, time, urllib.error, urllib.parse, urllib.request
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CFGF = os.path.join(ROOT, 'jellyfin_key.json')
+def _cfgf():
+    """jellyfin_key.json : dossier de données (SAVTV_DATA, appli PC : survit aux mises à jour de tv-relais) puis à côté de jf.py."""
+    d = os.environ.get('SAVTV_DATA')
+    if d and os.path.exists(os.path.join(d, 'jellyfin_key.json')): return os.path.join(d, 'jellyfin_key.json')
+    return CFGF
 _C = {'m': 0, 'c': None}
 _CACHE = {}
 _LOCK = threading.Lock()
+_CL = threading.Lock()   # _CACHE : partagé par les threads du relais
 HEX = re.compile(r'^[0-9a-f]{32}$')
 IMG_RE = re.compile(r'^jf:([0-9a-f]{32})/(Primary|Backdrop|Thumb|Logo)(?:/([0-9a-f]{1,40}))?$')
 VPATH = re.compile(r'^([0-9a-f]{32}|[0-9a-f-]{36})/(master\.m3u8|main\.m3u8|stream\.(?:mp4|m4v)|hls1/main/-?\d{1,6}\.(?:ts|mp4))$')
-KEYQ = re.compile(r'(?i)([?&])(api_?key|ApiKey)=[^&\s#]*&?')
+KEYQ = re.compile(r'(?i)(^|[?&])(api_?key|ApiKey)=[^&\s#]*&?')   # ^ : clé en tête d'une chaîne de requête sans « ? » (TranscodingUrl, proxy)
 LANGS = {'fre': 'Français', 'fra': 'Français', 'fr': 'Français', 'eng': 'Anglais', 'en': 'Anglais', 'spa': 'Espagnol', 'ger': 'Allemand', 'deu': 'Allemand', 'ita': 'Italien', 'jpn': 'Japonais', 'por': 'Portugais'}
 PROFILE = {
     'Name': 'SavTV Tizen 3', 'MaxStreamingBitrate': 20000000, 'MaxStaticBitrate': 120000000, 'MusicStreamingTranscodingBitrate': 192000,
@@ -48,10 +54,11 @@ def log(*a):
 
 
 def cfg():
-    try: m = os.path.getmtime(CFGF)
+    f = _cfgf()
+    try: m = (f, os.path.getmtime(f))
     except OSError: return None
     if m != _C['m']:
-        try: _C['c'] = json.load(open(CFGF, encoding='utf-8')); _C['m'] = m
+        try: _C['c'] = json.load(open(f, encoding='utf-8')); _C['m'] = m
         except Exception: return None
     return _C['c']
 
@@ -88,14 +95,17 @@ def jpost(path, body, user=True, timeout=20):
 def cached(k, ttl, fn):
     now = time.time(); v = _CACHE.get(k)
     if v and now - v[0] < ttl: return v[1]
-    d = fn(); _CACHE[k] = (now, d)
-    if len(_CACHE) > 300:
-        for kk in sorted(_CACHE, key=lambda x: _CACHE[x][0])[:100]: _CACHE.pop(kk, None)
+    d = fn()
+    with _CL:
+        _CACHE[k] = (now, d)
+        if len(_CACHE) > 300:
+            for kk in sorted(list(_CACHE), key=lambda x: (_CACHE.get(x) or (0,))[0])[:100]: _CACHE.pop(kk, None)
     return d
 
 
 def bust():
-    for k in [k for k in _CACHE if k.startswith(('home', 'item', 'eps'))]: _CACHE.pop(k, None)
+    with _CL:
+        for k in [k for k in list(_CACHE) if k.startswith(('home', 'item', 'eps'))]: _CACHE.pop(k, None)
 
 
 def uid(): return cfg()['user_id']
@@ -145,8 +155,8 @@ def home():
     u = uid(); f = '&Fields=' + FIELDS + '&EnableImageTypes=Primary,Backdrop,Thumb,Logo&ImageTypeLimit=1'
     Q = {'resume': '/UserItems/Resume?userId=%s&Limit=20&MediaTypes=Video%s' % (u, f),
          'next': '/Shows/NextUp?userId=%s&Limit=12&EnableResumable=false%s' % (u, f),
-         'latest': '/Items/Latest?userId=%s&Limit=24&IncludeItemTypes=Movie,Episode&GroupItems=true%s' % (u, f),
-         'movies': '/Items?userId=%s&Recursive=true&IncludeItemTypes=Movie&SortBy=DateCreated,SortName&SortOrder=Descending&Limit=300%s' % (u, f),
+         'latest': '/Items/Latest?userId=%s&Limit=24&IncludeItemTypes=Movie,Episode,Video&GroupItems=true%s' % (u, f),
+         'movies': '/Items?userId=%s&Recursive=true&IncludeItemTypes=Movie,Video&SortBy=DateCreated,SortName&SortOrder=Descending&Limit=300%s' % (u, f),
          'series': '/Items?userId=%s&Recursive=true&IncludeItemTypes=Series&SortBy=DateCreated,SortName&SortOrder=Descending&Limit=300%s' % (u, f)}
     import concurrent.futures as cf
     with cf.ThreadPoolExecutor(5) as ex:
@@ -191,7 +201,7 @@ def item(iid):
     d['dir'] = ', '.join(p['Name'] for p in ppl if p.get('Type') == 'Director')[:80]
     d['cast'] = ', '.join([p['Name'] for p in ppl if p.get('Type') == 'Actor'][:4])
     if x.get('Taglines'): d['tag'] = x['Taglines'][0]
-    if d['ty'] in ('Movie', 'Episode'):
+    if d['ty'] in ('Movie', 'Episode', 'Video'):
         ms = (x.get('MediaSources') or [{}])[0]; d['tech'] = _tech(ms); d['subs'] = _subs(ms); d['ms'] = ms.get('Id')
         a = [s for s in ms.get('MediaStreams', []) if s.get('Type') == 'Audio']
         d['alang'] = (next((s for s in a if s.get('IsDefault')), a[0] if a else {}) or {}).get('Language') or ''
@@ -272,7 +282,9 @@ def subs_json(iid, ms, idx):
 def prog(q):
     ev = q.get('ev', [''])[0]; iid = q.get('id', [''])[0]; ms = q.get('ms', [''])[0]; ps = q.get('ps', [''])[0]
     if ev not in ('start', 'progress', 'stop') or not HEX.match(iid) or (ms and not HEX.match(ms)) or (ps and not HEX.match(ps)): return {'ok': 0}
-    pos = max(0.0, float(q.get('pos', ['0'])[0] or 0))
+    try: pos = max(0.0, float(q.get('pos', ['0'])[0] or 0))
+    except ValueError: return {'ok': 0}
+    if not math.isfinite(pos): return {'ok': 0}
     body = {'ItemId': iid, 'MediaSourceId': ms or iid, 'PlaySessionId': ps or None, 'PositionTicks': int(pos * 1e7), 'IsPaused': q.get('pause', ['0'])[0] == '1',
             'IsMuted': False, 'CanSeek': True, 'PlayMethod': 'DirectPlay' if q.get('m', [''])[0] == 'DirectPlay' else 'Transcode'}
     sub = q.get('sub', [''])[0]
@@ -364,6 +376,7 @@ def handle(h, p):
             return _json(h, cached('eps%s%s' % (p[1], s), 10, lambda: episodes(p[1][:-5], s)))
         if len(p) == 2 and p[0] == 'play' and p[1].endswith('.json') and HEX.match(p[1][:-5]):
             t = float(qs.get('t', ['0'])[0] or 0); sub = qs.get('sub', ['fr'])[0][:6]
+            if not math.isfinite(t): return _json(h, {'ok': 0, 'err': 't invalide'}, 400)
             r = play(p[1][:-5], max(0, t), sub, qs.get('hls', ['0'])[0] == '1'); log('lecture demandée par', h.client_address[0]); return _json(h, r)
         if len(p) == 4 and p[0] == 'sub' and HEX.match(p[1]) and HEX.match(p[2]) and re.fullmatch(r'\d{1,3}\.json', p[3]):
             return _json(h, cached('sub' + '/'.join(p[1:]), 3600, lambda: subs_json(p[1], p[2], int(p[3][:-5]))))

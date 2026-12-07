@@ -7,8 +7,8 @@ Arrêt anormal ou relais muet 2 min -> sortie en erreur -> WinSW relance le serv
 import json, os, runpy, socket, subprocess, sys, threading, time, urllib.request
 
 PCDIR = os.path.dirname(os.path.abspath(__file__))
-DATA = os.environ.get('SAVTV_DATA') or os.path.dirname(PCDIR)
-HOME = os.environ.get('SAVTV_HOME') or os.path.dirname(os.path.dirname(os.path.abspath(sys.executable)))
+DATA = os.path.normpath(os.environ.get('SAVTV_DATA') or os.path.dirname(PCDIR))
+HOME = os.path.normpath(os.environ.get('SAVTV_HOME') or os.path.dirname(os.path.dirname(os.path.abspath(sys.executable))))
 RELAIS = os.path.join(DATA, 'tv-relais'); APPWEB = os.path.join(DATA, 'tv-iptv')
 CFGF = os.path.join(DATA, 'config.json'); LOGD = os.path.join(DATA, 'logs'); LOGF = os.path.join(LOGD, 'savtv-pc.log')
 DEFAULTS = {'port': 8899, 'jellyfin_port': 18096, 'mdns_name': 'savtv', 'tv_mac': '', 'auto_update_tools': True, 'pc_name': ''}
@@ -68,11 +68,23 @@ def tools_update(cfg):
 ACT = {'lan': 0.0, 'start': time.time()}
 
 
+def keep_awake(on):
+    """Pendant que la télé utilise Sav TV, Windows ne se met pas en veille (ES_SYSTEM_REQUIRED, aussi valable pour un service)."""
+    if os.name != 'nt': return
+    try:
+        import ctypes
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | (0x00000001 if on else 0))
+    except Exception as e: log('veille', e)
+
+
 def health(port):
-    """Relais muet 2 min -> sortie (relance par WinSW). Redémarrage de confort la nuit pour appliquer les mises à jour d'outils."""
-    time.sleep(90); fails = 0
+    """Relais muet 2 min -> sortie (relance par WinSW). Redémarrage de confort la nuit pour appliquer les mises à jour d'outils.
+    Empêche la mise en veille tant qu'une télé a fait une requête dans les 10 dernières minutes."""
+    time.sleep(90); fails = 0; awake = None
     while True:
         time.sleep(30)
+        want = time.time() - ACT['lan'] < 600
+        if want != awake: keep_awake(want); awake = want; log('veille du PC', 'bloquée (télé active)' if want else 'autorisée')
         try: urllib.request.urlopen('http://127.0.0.1:%d/ping' % port, timeout=15).read(); fails = 0
         except Exception as e:
             fails += 1; log('santé : pas de réponse', fails, e)

@@ -13,6 +13,8 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError as FTimeout
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 B = globals().get('B') or {'R': None, 'jf': {'t': 0, 'L': [], 'busy': False}, 'files': {}, 'memo': {}, 'rate': {}}
+ML = globals().get('ML') or threading.Lock()   # B['memo'] : partagé par les threads du POOL
+QMAX = 2000   # clés q_z (titres Deezer cherchés) gardées dans relay.MUS['q'] : les plus anciennes partent
 POOL = globals().get('POOL') or ThreadPoolExecutor(8, thread_name_prefix='srch')
 CID = 'kimne78kx3ncx6brgo4mv6wki5h1ko'
 UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
@@ -148,9 +150,11 @@ def src_musique_top(q, qt):
 def memo(key, ttl, fn):
     c = B['memo'].get(key)
     if c and time.time() - c[0] < ttl: return c[1]
-    v = fn(); B['memo'][key] = (time.time(), v)
-    if len(B['memo']) > 500:
-        for k in sorted(B['memo'], key=lambda k: B['memo'][k][0])[:150]: B['memo'].pop(k, None)
+    v = fn()
+    with ML:
+        M = B['memo']; M[key] = (time.time(), v)
+        if len(M) > 500:
+            for k in sorted(list(M), key=lambda k: (M.get(k) or (0,))[0])[:150]: M.pop(k, None)
     return v
 
 
@@ -212,7 +216,9 @@ def src_musique(q):
     L = memo(('mus', q), 600, f); R = B['R']
     try:
         Q = R.MUS['q']
-        for x in L: Q.setdefault(x['k'], '%s %s' % (x['a'], x['t']))   # lecture : clip YouTube trouvé par le relais (route /tw/q_.../start)
+        for x in L: Q.pop(x['k'], None); Q[x['k']] = '%s %s' % (x['a'], x['t'])   # lecture : clip YouTube trouvé par le relais (route /tw/q_.../start) ; remis en fin = récent
+        Z = [k for k in list(Q) if k.startswith('q_z')]
+        for k in Z[:max(0, len(Z) - QMAX)]: Q.pop(k, None)   # sinon une entrée par titre cherché, pour toujours
     except Exception: pass
     return L
 
@@ -303,7 +309,7 @@ def search(raw, s='local', budget=2.5, ip='?'):
             fut = [(k, POOL.submit(remote, k, q, ms, raw)) for k in rem]; end = time.perf_counter() + budget; late = []
             for k, f in fut:
                 try: out['rows'] += f.result(timeout=max(0.01, end - time.perf_counter()))
-                except FTimeout: late.append(k)
+                except FTimeout: late.append(k); f.cancel()   # pas encore lancée : inutile de l'exécuter (DNS lent : la file du POOL grossirait)
             if late: out['late'] = late
     ms['total'] = round((time.perf_counter() - t0) * 1000, 1)
     return out
@@ -336,7 +342,7 @@ def suggest(raw, yt=True):
             for n in fy.result(timeout=0.7) or []:
                 k = norm(n)
                 if k and k not in seen and len(out) < 8: seen.add(k); out.append(n)
-        except Exception: pass
+        except Exception: fy.cancel()
     return out
 
 

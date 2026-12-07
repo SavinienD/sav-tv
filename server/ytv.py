@@ -363,7 +363,7 @@ def home():
             c = CH.get(cid)
             if c and c.get('n') and cid not in fids:
                 sug.append({'id': cid, 'n': c['n'], 'av': c.get('av', ''), 'th': name, 'subs': c.get('subs', ''), 'img': ((c.get('items') or [{}])[0]).get('img', '')})
-    return {'t': int(time.time()), 'rows': rows, 'favs': F, 'sug': sug, 'ready': len(CH)}
+    return {'t': int(time.time()), 'rows': rows, 'favs': F, 'sug': sug, 'ready': len(CH), 'api': 2}  # api 2 = route /yt/hls présente
 
 # ---------- recherche, suggestions, vidéo ----------
 MC = {}; MCL = threading.Lock()
@@ -570,6 +570,37 @@ def _patch_jsc():
         ejs.EJSBaseJCP._construct_stdin = cs; deno.DenoJCP._run_js_runtime = run; deno.DenoJCP._savtv = 1
     except Exception as e: log('patch jsc', e)
 
+# ---------- playlist de lecture pour la télé (corrige le départ « en direct » du lecteur) ----------
+HSEEN = {}
+def hls_playlist(key, d=0.0, t0=0.0, s=''):
+    """Relit /tw/<key>/index.m3u8 du relais et le présente comme une liste EVENT qui commence au début :
+    1re réponse d'une lecture (clé s) = 3 premiers segments seulement (sinon le lecteur rejoint le « bord du direct » et saute
+    6-12 s : bug Y3) ; ensuite liste complète ; #EXT-X-ENDLIST quand les segments couvrent la fin (durée d - départ t0) :
+    le lecteur sait que c'est fini (événement ended, pas de blocage en fin : bug Y1)."""
+    port = int(os.environ.get('SAVTV_PORT', '8899'))
+    raw = urllib.request.urlopen('http://127.0.0.1:%d/tw/%s/index.m3u8' % (port, key), timeout=40).read().decode('utf-8', 'replace')
+    head, segs, pend = [], [], None
+    for l in raw.splitlines():
+        l = l.strip()
+        if not l: continue
+        if l.startswith('#EXTINF'): pend = l
+        elif not l.startswith('#'):
+            if pend: segs.append((pend, '/tw/%s/%s' % (key, l.rsplit('/', 1)[-1]))); pend = None
+        elif not segs and not l.startswith(('#EXT-X-PLAYLIST-TYPE', '#EXT-X-START', '#EXT-X-ENDLIST', '#EXT-X-DISCONTINUITY')): head.append(l)
+    if (key, s) not in HSEEN:
+        HSEEN[(key, s)] = time.time()
+        if len(HSEEN) > 60:
+            for k in sorted(HSEEN, key=HSEEN.get)[:20]: HSEEN.pop(k, None)
+    first = time.time() - HSEEN.get((key, s), 0) < 1.5  # 1re demande (et ses doublons immédiats) : 3 segments seulement
+    if first: segs = segs[:3]
+    tot = sum(float((re.search(r'#EXTINF:([\d.]+)', e) or re.search('(0)', '0')).group(1)) for e, _ in segs)
+    done = (not first) and d > 0 and tot >= max(0.0, d - t0) - 1.5
+    if not head or head[0] != '#EXTM3U': head = ['#EXTM3U'] + [h for h in head if h != '#EXTM3U']
+    out = [head[0], '#EXT-X-PLAYLIST-TYPE:EVENT', '#EXT-X-START:TIME-OFFSET=0,PRECISE=YES'] + head[1:]
+    for e, u in segs: out += [e, u]
+    if done: out.append('#EXT-X-ENDLIST')
+    return '\n'.join(out) + '\n'
+
 # ---------- routes ----------
 def _q(h):
     return urllib.parse.parse_qs(h.path.split('?', 1)[1] if '?' in h.path else '')
@@ -600,6 +631,11 @@ def handle(h, p):
             ACT['t'] = time.time()
             if g('wait') == '1': return _j(h, ready(v))
             prefetch(v); return _j(h, {'ok': 1})
+        if r == 'hls' and len(p) == 2 and re.fullmatch(r'y_[0-9a-f]{22}\.m3u8', p[1]):
+            try: d, t0 = float(g('d', '0') or 0), float(g('t', '0') or 0)
+            except ValueError: d = t0 = 0.0
+            try: return h.send(200, hls_playlist(p[1][:-5], d, t0, g('s')[:40]).encode(), 'application/vnd.apple.mpegurl')
+            except urllib.error.HTTPError as e: return h.send(e.code, b'')
         if r == 'subs.json':
             v = g('id')
             if not VID.fullmatch(v): return h.send(400)

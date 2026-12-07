@@ -8,7 +8,8 @@
 header{display:flex;align-items:center;gap:18px;padding:28px 40px 8px}
 header img{width:64px;height:64px;border-radius:16px;object-fit:cover}
 header h1{margin:0;font-size:30px;font-weight:700;letter-spacing:-.5px}header .sub{color:var(--mut);font-size:15px}
-main{display:grid;grid-template-columns:repeat(auto-fit,minmax(460px,1fr));gap:22px;padding:22px 40px 60px;max-width:1500px}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(460px,100%),1fr));gap:22px;padding:22px 40px 60px;max-width:1500px}
+.embed header{display:none}.embed main{padding:0 0 8px;gap:16px}.embed section{padding:20px 20px}  /* dans la carte « Comptes » de l'admin (iframe) */
 section{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:24px 26px}
 section h2{margin:0 0 4px;font-size:21px;display:flex;align-items:center;gap:10px}section h2 .dot{width:12px;height:12px;border-radius:6px}
 .hint{color:var(--mut);font-size:14px;margin:0 0 16px}
@@ -76,6 +77,7 @@ details{margin-top:10px;color:var(--mut);font-size:14px}details summary{cursor:p
 </main>
 <div class="toast" id="toast"></div>
 <script>
+if(window.top!==window.self)document.documentElement.className+=' embed';
 (function(){
 var TOK=new URLSearchParams(location.search).get('tok')||'',BASE='/foyer/',P=null,twTimer=null,LANG={fr:'Français',en:'English',es:'Español',it:'Italiano',de:'Deutsch',pt:'Português',nl:'Nederlands',ar:'العربية'};
 function $(id){return document.getElementById(id)}
@@ -110,7 +112,7 @@ function twConnect(){var b=$('twbox');b.innerHTML='<div class="empty">Demande d\
   $('twcancel').onclick=function(){clearInterval(twTimer);twTimer=null;render()};
   clearInterval(twTimer);twTimer=setInterval(function(){api('tw/etat').then(function(e){
    if(e.etat=='ok'){clearInterval(twTimer);twTimer=null;toast('Twitch connecté : '+((e.compte&&e.compte.nom)||''));setTimeout(load,1500);load()}
-   else if(e.etat=='expire'||e.etat=='refuse'){clearInterval(twTimer);twTimer=null;b.innerHTML='<div class="hint">'+(e.etat=='refuse'?'Connexion refusée sur Twitch.':'Le code a expiré.')+'</div><button class="tw" id="twin">Recommencer</button>';$('twin').onclick=twConnect}
+   else if(e.etat=='expire'||e.etat=='refuse'||e.etat=='aucun'){clearInterval(twTimer);twTimer=null;b.innerHTML='<div class="hint">'+(e.etat=='refuse'?'Connexion refusée sur Twitch.':'Le code n\'est plus valable.')+'</div><button class="tw" id="twin">Recommencer</button>';$('twin').onclick=twConnect}
    else if($('twst'))$('twst').textContent='En attente de la validation sur Twitch… (code valable encore '+Math.ceil(e.expire_s/60)+' min)'})},5000)})}
 function results(box,list,kind){box.innerHTML=list.length?list.map(function(x,i){var sub=kind=='yt'?[x.pseudo,x.abonnes].filter(Boolean).join(' · '):(x.abonnes!=null?x.abonnes.toLocaleString('fr-FR')+' abonnés':'')+(x.live?'<span class="live">LIVE</span>':'');
  return '<div class="it">'+img(x.img)+'<div class="t">'+esc(x.nom)+'<small>'+(kind=='yt'?esc(sub):sub)+'</small></div><button class="s p" data-add="'+i+'">Ajouter</button></div>'}).join(''):'<div class="empty">Aucun résultat.</div>';
@@ -143,4 +145,5 @@ Object.keys(LANG).forEach(function(k){$('langue').insertAdjacentHTML('beforeend'
 api('mus/pays.json').then(function(L){(L||[]).forEach(function(p){var o='<option value="'+p.c+'">'+esc(p.nom)+'</option>';$('pays').insertAdjacentHTML('beforeend',o);$('mpays').insertAdjacentHTML('beforeend',o)});load()});
 setInterval(function(){if(!twTimer&&!document.hidden)load()},30000);
 })();
-</script></body></html>
+</script><script src="/remote/pc.js"></script>
+</body></html>

@@ -97,7 +97,7 @@ function twConnect(){toast('Demande d\'un code à Twitch…');J('tw/code',functi
  S.code={code:r.code,msg:'En attente de la validation… (code valable '+Math.ceil(r.expire_s/60)+' min)'};S.i=0;draw();stopPoll();
  S.poll=setInterval(function(){J('tw/etat',function(ok,e){if(!ok||!S.code)return;
   if(e.etat=='ok'){stopPoll();S.code=null;toast('Twitch connecté'+(e.compte?' : '+esc(e.compte.nom||e.compte.login):''),3000);load(draw);setTimeout(function(){load(draw)},4000)}
-  else if(e.etat=='expire'||e.etat=='refuse'){stopPoll();S.code=null;toast(e.etat=='refuse'?'Connexion refusée sur Twitch':'Le code a expiré',3000);draw()}
+  else if(e.etat=='expire'||e.etat=='refuse'||e.etat=='aucun'){stopPoll();S.code=null;toast(e.etat=='refuse'?'Connexion refusée sur Twitch':'Le code n\'est plus valable : recommence',3000);draw()}  /* aucun = code perdu (relais redémarré) */
   else{S.code.msg='En attente de la validation… (code valable encore '+Math.ceil(e.expire_s/60)+' min)';var st=document.getElementById('foyst');if(st)st.textContent=S.code.msg}})},5000)})}
 /* ---------- saisie (clavier de la télé) ---------- */
 function ask(label,val,fn){S.inp={fn:fn};draw();inpEl.querySelector('.l').textContent=label;var i=inpEl.querySelector('input');i.value=val||'';inpEl.style.display='block';setTimeout(function(){try{i.focus()}catch(e){}},50)}

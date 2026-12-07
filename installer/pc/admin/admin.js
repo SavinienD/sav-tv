@@ -23,13 +23,13 @@ async function refresh() {
     $("#pill").className = "pill " + (st.jellyfin.ok ? "ok" : "wait");
     $("#pilltxt").textContent = st.jellyfin.ok ? "Sav TV fonctionne" : "Démarrage… (" + st.jellyfin.etape + ")";
     $("#addr").textContent = st.ip + ":" + st.port;
-    $("#addr2").innerHTML = "Ou, sur un téléphone / ordinateur : <b>http://" + esc(st.mdns) + ":" + st.port + "</b>" + (st.ips.length > 1 ? " — autres adresses : " + st.ips.filter(i => i !== st.ip).map(esc).join(", ") : "");
+    $("#addr2").innerHTML = "Ou, sur un téléphone / ordinateur du même Wi-Fi : <b>http://" + esc(st.mdns) + ":" + st.port + "</b>";
     const tv = st.tvs.filter(t => Date.now() / 1000 - t.last < 30 * 86400);
     $("#tvseen").innerHTML = tv.length ? tv.map(t => `<li><div class="info"><div class="t">${esc(tvName(t.ua))}</div><div class="p">${esc(t.ip)}</div></div><span class="tag ${Date.now() / 1000 - t.last < 120 ? "ok" : ""}">${Date.now() / 1000 - t.last < 120 ? "en ce moment" : ago(t.last)}</span></li>`).join("") : '<li class="muted">Aucune pour l\'instant.</li>';
     const o = st.outils || {};
     $("#tools").textContent = "Version " + st.version + " · yt-dlp " + (o["yt-dlp"] || "?") + " · streamlink " + (o.streamlink || "?") + " (mis à jour automatiquement chaque jour)";
     $("#foot").textContent = "Sav TV " + st.version + " — " + st.pc;
-    const d = [["PC", st.pc], ["Adresse pour la télé", st.url_tv], ["Nom réseau", st.mdns + " (mDNS : " + st.mdns_stats.mdns + " réponses, SSDP : " + st.mdns_stats.ssdp + ")"],
+    const d = [["PC", st.pc], ["Adresse pour la télé", st.url_tv], ["Toutes les adresses du PC", st.ips.join(", ")], ["Nom réseau", st.mdns + " (mDNS : " + st.mdns_stats.mdns + " réponses, SSDP : " + st.mdns_stats.ssdp + ")"],
       ["Jellyfin", st.jellyfin.ok ? "prêt (" + (st.jellyfin.version || "") + ")" : st.jellyfin.etape], ["En marche depuis", Math.round(st.uptime_s / 60) + " min"], ["Données", st.data],
       ["Extensions", (st.plugins || []).map(p => p.name + (p.erreur ? " (erreur)" : "")).join(", ") || "aucune"]];
     $("#diag").innerHTML = d.map(([k, v]) => `<div>${esc(k)}</div><div>${esc(v)}</div>`).join("");
@@ -94,4 +94,24 @@ $("#pkok").onclick = async () => {
 $("#btnlogs").onclick = async () => {
   try { const l = await api("logs?n=120"); const e = $("#logs"); e.hidden = false; e.textContent = "— Sav TV PC —\n" + l.pc.join("\n") + "\n\n— Relais —\n" + l.relais.join("\n"); } catch (e) { toast(e.message); }
 };
-refresh(); setInterval(refresh, 5000);
+// ---- comptes : page « foyer » du relais (savtv_accounts), si présente
+async function foyer() {
+  try {
+    const r = await fetch("/foyer/profil.json"); if (!r.ok) return;
+    const b = $("#plug-accounts .pbody"); if (b.querySelector("iframe")) return;
+    b.innerHTML = '<iframe src="/foyer/pc" title="Comptes" style="width:100%;border:0;min-height:420px;border-radius:12px;background:transparent"></iframe>';
+    const f = b.querySelector("iframe");
+    const fit = () => { try { f.style.height = Math.max(420, f.contentDocument.documentElement.scrollHeight + 8) + "px"; } catch (e) {} };
+    f.onload = () => { fit(); setInterval(fit, 1500); };
+  } catch (e) {}
+}
+async function power() {
+  try {
+    const p = await api("power"); if (p.secteur_min == null) return;
+    $("#power").hidden = false;
+    $("#powertxt").textContent = p.secteur_min ? "Mise en veille du PC sur secteur : après " + p.secteur_min + " min sans activité." : "Le PC ne se met jamais en veille sur secteur.";
+    $("#btnpower").hidden = !p.secteur_min;
+  } catch (e) {}
+}
+$("#btnpower").onclick = async () => { try { await api("power", {never: true}); toast("Mise en veille désactivée (sur secteur)"); power(); } catch (e) { toast(e.message); } };
+refresh(); foyer(); power(); setInterval(refresh, 5000);

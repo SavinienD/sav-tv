@@ -101,6 +101,27 @@ def fs_list(path):
     return {'path': path, 'parent': '' if (not par or par == path or len(path) <= 3) else par, 'dirs': dirs[:2000], 'videos': vids}
 
 
+# ------------------------------------------------------------------ mise en veille du PC
+def power_get():
+    """Délai de mise en veille sur secteur / batterie (minutes, 0 = jamais) du mode d'alimentation actif."""
+    import subprocess
+    try:
+        out = subprocess.run(['powercfg', '/query', 'SCHEME_CURRENT', 'SUB_SLEEP', 'STANDBYIDLE'], capture_output=True, text=True, timeout=20,
+                             stdin=subprocess.DEVNULL, creationflags=0x08000000, encoding='oem', errors='replace').stdout
+        hx = re.findall(r'0x([0-9a-fA-F]{8})', out)
+        if len(hx) >= 2: return {'secteur_min': int(hx[-2], 16) // 60, 'batterie_min': int(hx[-1], 16) // 60}
+    except Exception as e: log('powercfg', e)
+    return {'secteur_min': None, 'batterie_min': None}
+
+
+def power_never():
+    import subprocess
+    for a in (['/change', 'standby-timeout-ac', '0'], ['/change', 'hibernate-timeout-ac', '0']):
+        subprocess.run(['powercfg'] + a, capture_output=True, timeout=20, stdin=subprocess.DEVNULL, creationflags=0x08000000)
+    log('veille sur secteur désactivée depuis la page admin')
+    return power_get()
+
+
 # ------------------------------------------------------------------ état
 def _tool_versions():
     out = {}
@@ -189,7 +210,11 @@ def route(h, method):
         _send(h, 200, raw=discovery.device_xml(discovery.ip_for(ip)), ctype='text/xml; charset=utf-8', cors=True); return True
     if not (path == '/admin' or path.startswith(('/admin/', '/api/pc/'))): return False
     if not _local_ok(h): _send(h, 403, {'err': 'page réservée au PC'}); return True
-    if path in ('/admin', '/admin/'): path = '/admin/index.html'
+    if path == '/admin':                                   # liens relatifs de la page : il faut la barre finale
+        try: h.send_response(302); h.send_header('Location', '/admin/'); h.send_header('Content-Length', '0'); h.end_headers()
+        except (ConnectionError, OSError): pass
+        return True
+    if path == '/admin/': path = '/admin/index.html'
     if path.startswith('/admin/'):
         rel = path[len('/admin/'):]
         root = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'admin')
@@ -218,6 +243,9 @@ def api(method, parts, query, body, ip):
     p0 = parts[0] if parts else ''
     if p0 == 'status' and method == 'GET': return 200, status()
     if p0 == 'fs' and method == 'GET': return 200, fs_list(query.get('path', ''))
+    if p0 == 'power':
+        if method == 'GET': return 200, power_get()
+        if method == 'POST' and body.get('never'): return 200, power_never()
     if p0 == 'videos':
         if not STATUS['jellyfin'].get('ok'): return 503, {'err': 'Jellyfin démarre encore (%s)' % STATUS['jellyfin'].get('etape')}
         if method == 'GET': return 200, {'folders': jfsetup.folders(), 'counts': jfsetup.counts(), 'types': jfsetup.TYPES}

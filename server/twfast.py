@@ -47,7 +47,9 @@ TOKC = {}    # (login, ptype) -> (sig, token, expires)
 VARC = {}    # login -> (variant_url, ptype, t)
 
 def log(*a):
-    if LOGF[0]: LOGF[0]('twf', *a)
+    try:
+        if LOGF[0]: LOGF[0]('twf', *a)
+    except Exception: pass   # relay.log indisponible : ne jamais tuer un thread (reaper, hot_loop, sessions) pour une ligne de journal
 
 class Offline(Exception): pass
 
@@ -130,6 +132,7 @@ def parse_media(txt):
         s['ad'] = ('Amazon' in t) or bool(d and any(a <= d < b for a, b in ads))
     return segs
 
+HLOCK = threading.Lock()
 def _get1(uri, box, ev):
     for k in range(2):
         try:
@@ -138,17 +141,76 @@ def _get1(uri, box, ev):
                 if box[0] is None: box[0] = r.content
                 break
         except Exception: pass
-    box[1] -= 1; ev.set()
+    with HLOCK: box[1] -= 1
+    ev.set()
 
 def hedged(uri, after=1.0):
     """GET d'un segment ; si rien après `after` s, 2e requête en parallèle (connexion neuve) : la première gagne."""
     box = [None, 1]; ev = threading.Event()
     threading.Thread(target=_get1, args=(uri, box, ev), daemon=True).start()
     if not ev.wait(after) and box[0] is None:
-        box[1] += 1; threading.Thread(target=_get1, args=(uri, box, ev), daemon=True).start()
+        with HLOCK: box[1] += 1
+        threading.Thread(target=_get1, args=(uri, box, ev), daemon=True).start()
     end = time.time() + 20
     while box[0] is None and box[1] > 0 and time.time() < end: ev.wait(0.5); ev.clear()
     return box[0]
+
+# ---------- Nettoyage des segments TS Twitch (sans ffmpeg, ~10 ms) ----------
+# Les TS Twitch portent un flux de métadonnées timed_id3 (stream_type 0x15) et listent l'audio avant la vidéo.
+# Sur la télé (Tizen 3), ces segments bruts démarrent ~3 s plus tard que les mêmes segments repassés par ffmpeg
+# (mesuré 07/12 : nisqyy brut 3,8 s playlist->image, domingo remuxé 0,6 s). On retire le flux ID3 du PMT et ses paquets
+# et on met la vidéo en premier ; compteurs de continuité et horodatages inchangés.
+_CRCT = []
+for _i in range(256):
+    _c = _i << 24
+    for _ in range(8): _c = ((_c << 1) ^ 0x04C11DB7) & 0xFFFFFFFF if _c & 0x80000000 else (_c << 1) & 0xFFFFFFFF
+    _CRCT.append(_c)
+def _crc32(b):
+    c = 0xFFFFFFFF
+    for x in b: c = ((c << 8) & 0xFFFFFFFF) ^ _CRCT[((c >> 24) ^ x) & 0xFF]
+    return c
+KEEP_ST = (0x1b, 0x24, 0x02, 0x0f, 0x11, 0x03, 0x04, 0x81)
+def ts_strip(data):
+    """Renvoie le segment sans flux ID3 (PMT réécrit, vidéo d'abord) ou None si structure inattendue (repli ffmpeg)."""
+    b = bytearray(data); n = len(b) - len(b) % 188
+    if n < 188 or b[0] != 0x47: return None
+    pmt = None; drop = set(); out = bytearray(); done = False
+    for i in range(0, n, 188):
+        pk = b[i:i + 188]
+        if pk[0] != 0x47: return None
+        pid = ((pk[1] & 0x1f) << 8) | pk[2]; pusi = pk[1] & 0x40; afc = (pk[3] >> 4) & 3
+        off = 4 + (1 + pk[4] if afc & 2 else 0)
+        if pid in drop: continue
+        if pid == 0 and pusi and pmt is None and afc & 1:
+            s = off + 1 + pk[off]; sl = ((pk[s + 1] & 0x0f) << 8) | pk[s + 2]
+            for j in range(s + 8, s + 3 + sl - 4, 4):
+                if (pk[j] << 8 | pk[j + 1]) != 0: pmt = ((pk[j + 2] & 0x1f) << 8) | pk[j + 3]; break
+        elif pid == pmt and pmt is not None and pusi and afc & 1:
+            s = off + 1 + pk[off]
+            if pk[s] != 0x02: return None
+            sl = ((pk[s + 1] & 0x0f) << 8) | pk[s + 2]; end = s + 3 + sl
+            if end > 188: return None   # PMT sur plusieurs paquets : repli
+            pil = ((pk[s + 10] & 0x0f) << 8) | pk[s + 11]; j = s + 12 + pil; es = []
+            while j < end - 4:
+                st = pk[j]; epid = ((pk[j + 1] & 0x1f) << 8) | pk[j + 2]; el = ((pk[j + 3] & 0x0f) << 8) | pk[j + 4]
+                ent = bytes(pk[j:j + 5 + el]); j += 5 + el
+                if st in KEEP_ST: es.append((0 if st in (0x1b, 0x24, 0x02) else 1, ent))
+                else: drop.add(epid)
+            if not es: return None
+            pi = bytes(pk[s + 12:s + 12 + pil]); k = 0; npi = b''   # descripteurs de programme : on retire metadata_pointer (0x25) qui vise le flux ID3
+            while k + 2 <= len(pi):
+                if pi[k] != 0x25: npi += pi[k:k + 2 + pi[k + 1]]
+                k += 2 + pi[k + 1]
+            hdr = bytearray(pk[s:s + 12]); hdr[10] = (hdr[10] & 0xf0) | (len(npi) >> 8); hdr[11] = len(npi) & 0xff
+            body = bytes(hdr) + npi + b''.join(e for _, e in sorted(es, key=lambda x: x[0]))
+            nsl = len(body) - 3 + 4
+            body = body[:1] + bytes([(body[1] & 0xf0) | (nsl >> 8), nsl & 0xff]) + body[3:]
+            sec = body + _crc32(body).to_bytes(4, 'big')
+            pk[s:s + len(sec)] = sec; pk[s + len(sec):] = b'\xff' * (188 - s - len(sec)); done = True
+        out += pk
+    return bytes(out) if done else None
+
+TSMODE = os.environ.get('TWF_TS', 'strip')   # strip (défaut) | ffmpeg | raw : traitement des segments TS Twitch
 
 def remux(init, frag):
     p = subprocess.run([FF, '-hide_banner', '-loglevel', 'error', '-copyts', '-i', 'pipe:0', '-map', '0:v:0', '-map', '0:a:0?', '-c', 'copy',
@@ -174,7 +236,7 @@ class Sess:
         s.var = s.ptype = None; s.fmp4 = None; s.init = None; s.map_uri = None
         s.out = []; s.n = 0; s.fin = 0; s.lost = False; s.last_seq = None; s.ccs = {}; s.disc_n = []; s.gap = False
         s.cond = threading.Condition(); s.kick = threading.Event()
-        s.tm = {}; s.preroll = False; s.served = 0; s.p0 = None; s.plog = 0
+        s.tm = {}; s.preroll = False; s.served = 0; s.p0 = None; s.plog = 0; s.rq = 0
         threading.Thread(target=s.run, daemon=True, name='twf-' + login).start()
 
     def mark(s, k):
@@ -267,6 +329,8 @@ class Sess:
         if data: bw_note(len(data), t1 - t0)
         try:
             if data is not None and s.fmp4: data = remux(sg['init'].result(10), data)
+            elif data is not None and TSMODE == 'ffmpeg': data = remux(b'', data)
+            elif data is not None and TSMODE == 'strip': data = ts_strip(data) or data
         except Exception as e: log(s.login, e); data = None
         if len(s.tm.setdefault('dl', [])) < 6: s.tm['dl'].append((sg['n'], round(t0 - s.born, 2), round(t1 - t0, 2), round(time.time() - t1, 2)))
         with s.cond:
@@ -279,7 +343,7 @@ class Sess:
             if sg['n'] != s.fin or sg['raw'] is None: break
             if not sg['raw']: sg['ts'] = b''; s.lost = True   # segment perdu : discontinuité sur le suivant
             else:
-                sg['ts'] = fix_cc(sg['raw'], s.ccs) if s.fmp4 else sg['raw']
+                sg['ts'] = fix_cc(sg['raw'], s.ccs) if (s.fmp4 or TSMODE == 'ffmpeg') else sg['raw']
                 if s.lost and not sg['disc'] and sg['n'] > 0: sg['disc'] = True; s.disc_n.append(sg['n'])
                 s.lost = False
             sg['raw'] = b''; s.fin += 1
@@ -347,7 +411,7 @@ def get(login, lvl=2, new_player=False):
             if new_player: s.tm['lvl0'] = ('léger', 'préchauffé', 'lecture')[s.lvl] + ' depuis %.0f s' % (time.time() - s.born)
             if lvl > s.lvl: s.lvl = lvl; s.kick.set()
         s.touch = time.time()
-        if new_player: s.base = None; s.p0 = time.time(); s.plog = 0
+        if new_player: s.base = None; s.p0 = time.time(); s.plog = 0; s.rq = 0
         for o in list(SESS.values()):   # une seule lecture, un seul préchauffage complet à la fois
             if o is s or o.lvl < 1: continue
             if lvl == 2 or (lvl == 1 and (o.lvl == 1 or time.time() - o.touch > 5)): o.drop()   # lecture abandonnée (retour à la grille)
@@ -356,6 +420,8 @@ def get(login, lvl=2, new_player=False):
 
 def _reap():
     now = time.time()
+    for c in (TOKC, VARC):   # borne : une entrée par chaîne regardée
+        if len(c) > 200: c.clear()
     for k, s in list(SESS.items()):
         ttl = (LIGHT_TTL, WARM_TTL, PLAY_TTL)[s.lvl]
         if now - s.touch > ttl or not s.alive: s.stop(); SESS.pop(k, None); log(k, 'libérée')
@@ -404,18 +470,25 @@ def handle(h, login, f):
     if f == 'stat':
         return h.send(200, json.dumps(status()).encode(), 'application/json')
     if f == 'index.m3u8':
-        s = get(login, 2)
+        s = get(login, 2); tq = time.time()
         pl = s.playlist()
         if pl is None:
             log(login, 'playlist vide', s.err, s.tm); return h.send(404 if s.err == 'offline' else 504, (s.err or 'timeout').encode())
         if s.p0 and s.plog == 0:
             s.plog = 1; log(login, 'playlist servie +%.2f s après start' % (time.time() - s.p0), s.ptype, 'fmp4' if s.fmp4 else 'ts', 'lvl-avant', s.tm.get('lvl0', ''), {k: v for k, v in s.tm.items() if k != 'dl'})
-        return h.send(200, pl, 'application/vnd.apple.mpegurl')
+        _trace(s, f, len(pl), tq); return h.send(200, pl, 'application/vnd.apple.mpegurl')
     s = SESS.get(login)
     if s:
-        s.touch = time.time(); b = s.segment(f)
-        if b: return h.send(200, b, 'video/mp2t')
+        s.touch = time.time(); t0 = time.time(); b = s.segment(f)
+        if b:
+            r = h.send(200, b, 'video/mp2t'); _trace(s, f, len(b), t0); return r
     return h.send(404)
+
+def _trace(s, f, size, t0):
+    """Journal des 8 premières requêtes de la télé après un start : quand elle demande quoi, et combien de temps prend l'envoi (débit PC -> télé)."""
+    if not s.p0 or s.rq >= 8: return
+    s.rq += 1; now = time.time()
+    log(s.login, 'tv %s +%.2f s (attente+envoi %.2f s, %.2f Mo)' % (f, now - s.p0, now - t0, size / 1e6))
 
 threading.Thread(target=reaper, daemon=True).start()
 threading.Thread(target=hot_loop, daemon=True).start()

@@ -38,7 +38,6 @@ function rows(){var R=[],top=[I('Où regarder ?','search',openSearch),I('Arte en
 function render(keep){shelf.set(rows(),keep)}
 function open(){if(!root)mk();S.on=true;S.mode='home';root.style.display='block';UI.showTop(true);try{var v=document.getElementById('v');v.pause();v.removeAttribute('src');v.load()}catch(e){}render();
  get('films/avoir.json',function(ok,r){if(ok&&r){S.avoir=r;if(S.mode=='home')render(true)}});
- get('films/jellyfin.json',function(ok,r){if(ok&&r&&r.items>0){S.jf=r;if(S.mode=='home')render(true)}});
  if(!S.pluto.length)get('films/pluto.json',function(ok,r){if(ok&&r){S.pluto=r;if(S.mode=='home'&&S.on)render(true)}else UI.toast('Pluto TV injoignable (relais du PC ?)',4000)})}
 function close(){S.on=false;S.tok++;if(!root)return;root.style.display='none';det.style.display='none';sr.style.display='none';osd.style.display='none';UI.showTop(false);stopV()}
 function stopV(){var v=document.getElementById('v');try{v.pause()}catch(e){}v.removeAttribute('src');try{v.load()}catch(e){}clearInterval(saveT)}

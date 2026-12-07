@@ -7,7 +7,7 @@
 var TELEC=(function(){
 'use strict';
 var RL=UI.RL,esc=UI.esc;
-var S={on:false,s:0,fail:0,lp:0,busy:false,et:null,f:0,code:null,codeT:0,tmr:0,refT:0};
+var S={on:false,ok:0,s:0,fail:0,lp:0,busy:false,et:null,f:0,code:null,codeT:0,tmr:0,refT:0};
 var RID=(function(){var r='';try{r=localStorage.getItem('savtv_rid')||''}catch(e){}if(!/^[A-Za-z0-9]{6,32}$/.test(r)){r='tv';for(var i=0;i<12;i++)r+='abcdefghijkmnpqrstuvwxyz23456789'.charAt(Math.floor(Math.random()*32));try{localStorage.setItem('savtv_rid',r)}catch(e){}}return r})();
 var root,bub;
 if(window.ICON){if(!ICON['smartphone'])ICON['smartphone']='<rect width="14" height="20" x="5" y="2" rx="2" ry="2" /> <path d="M12 18h.01" />';
@@ -29,7 +29,7 @@ function J(p,cb,ms){var x=new XMLHttpRequest();x.open('GET',RL+'remote/'+p);x.ti
 /* ---------- écoute des ordres ---------- */
 function loop(){var w=S.lp?1:0,x=new XMLHttpRequest();x.open('GET',RL+'remote/tv/poll?id='+RID+'&s='+S.s+'&w='+w);x.timeout=w?30000:10000;
  x.onload=function(){if(x.status==200){var r=null;try{r=JSON.parse(x.responseText)}catch(e){}S.fail=0;
-   if(r){var first=!S.s;S.s=r.s||0;S.lp=r.lp?1:0;if(!first)for(var i=0;i<(r.c||[]).length;i++){try{run(r.c[i])}catch(e){log('ordre '+e)}}}
+   if(r){var first=!S.ok;S.ok=1;S.s=r.s||0;S.lp=r.lp?1:0;if(!first)for(var i=0;i<(r.c||[]).length;i++){try{run(r.c[i])}catch(e){log('ordre '+e)}}}
    setTimeout(loop,S.lp?30:5000)}
   else if(x.status==404)setTimeout(loop,300000);   /* relais sans remote.py : on réessaie dans 5 min */
   else again()};
@@ -44,7 +44,7 @@ function fire(code){var a=document.activeElement,t=a&&a!==document.body&&a.dispa
  try{var u=document.createEvent('Event');u.initEvent('keyup',true,true);u.keyCode=code;u.which=code;u.savRemote=1;t.dispatchEvent(u)}catch(x){}}
 function closeAll(){if(window.SAVKEYS&&SAVKEYS.closeAll){SAVKEYS.closeAll();return}
  var L=['AIDE','SRCH','FOYER','MUS','JF','CHN','FLM','TWA','SYS','ATV'];for(var i=0;i<L.length;i++){try{var o=window[L[i]];if(o&&o.on&&o.close)o.close()}catch(e){}}}
-function key(k){if(S.on&&k=='back'){close();return}
+function key(k){
  if(COL[k]){var c=COL[k];if(window.SAVKEYS&&SAVKEYS.act){if(SAVKEYS.act(c[0]))return}fire(c[1]);return}
  if(KC[k]){fire(KC[k]);return}
  if(/^[0-9]$/.test(k))fire(48+(+k))}
@@ -59,7 +59,8 @@ function chan(n){closeAll();CHN.open(n)}
 function film(x,p){closeAll();if(!window.JF)return;if(p&&x.ty!='Series'){JF.play(x,x.pos||0);return}JF.openDet(x)}
 function run(c){if(!c||!c.t)return;
  if(c.t=='code'){showCode(c.v,c.ttl||180);return}
- if(c.t=='paired'){hideCode();UI.toast('\uD83D\uDCF1 T\u00e9l\u00e9phone appair\u00e9 : '+esc(c.nom||''),4000);if(S.on)refresh();return}
+ if(S.on&&c.t!='paired'&&!(c.t=='k'&&KC[c.k]))close();   /* l'écran Télécommande se pilote aux flèches ; le reste le ferme */
+ if(c.t=='paired'){hideCode();UI.toast('T\u00e9l\u00e9phone appair\u00e9 : '+esc(c.nom||''),4000);if(S.on)refresh();return}
  if(c.t=='k'){key(c.k);return}
  if(c.t=='txt'){txt(String(c.v||''),c.m);return}
  if(c.t=='search'){search(String(c.q||''));return}
@@ -67,7 +68,7 @@ function run(c){if(!c||!c.t)return;
  if(c.t=='jf'&&c.x){film(c.x,c.p);return}}
 /* ---------- bulle du code (apparaît quand un téléphone demande à s'appairer) ---------- */
 function showCode(v,ttl){if(!bub){bub=UI.el('div','');bub.id='telb';document.body.appendChild(bub)}
- bub.innerHTML='<div class="t">\uD83D\uDCF1 T\u00e9l\u00e9commande sur t\u00e9l\u00e9phone</div><div class="c">'+esc(v)+'</div><div class="h">Tape ce code sur le t\u00e9l\u00e9phone pour l\'appairer.</div>';
+ bub.innerHTML='<div class="t">T\u00e9l\u00e9commande sur t\u00e9l\u00e9phone</div><div class="c">'+esc(v)+'</div><div class="h">Tape ce code sur le t\u00e9l\u00e9phone pour l\'appairer.</div>';
  bub.style.display='block';clearTimeout(S.codeT);S.codeT=setTimeout(hideCode,Math.min(600,ttl)*1000);if(S.on)refresh()}
 function hideCode(){clearTimeout(S.codeT);if(bub)bub.style.display='none'}
 /* ---------- écran Réglages > Télécommande sur téléphone ---------- */
@@ -86,7 +87,7 @@ function onKey(e){if(!S.on)return;var k=e.keyCode;e.stopImmediatePropagation&&e.
  if(k==10009||k==27||k==8||k==461){close();return}
  if(k==37&&S.f>0){S.f--;draw()}else if(k==39&&S.f<1&&S.et&&S.et.tel&&S.et.tel.length){S.f++;draw()}
  else if(k==13){if(S.f==0)close();else forget()}}
-document.addEventListener('keydown',onKey,true);
-function row(I){return {kind:'tile',t:'T\u00e9l\u00e9commande sur t\u00e9l\u00e9phone',n:'si la t\u00e9l\u00e9commande est perdue, ou pour taper une recherche',items:[I('Appairer un t\u00e9l\u00e9phone','smartphone',function(){open()}),I('Oublier les t\u00e9l\u00e9phones','trash-2',forget)]}}
+window.addEventListener('keydown',onKey,true);   /* window, phase de capture : avant keys.js et le répartiteur, quel que soit l'ordre des scripts */
+function row(I){return {kind:'tile',t:'T\u00e9l\u00e9commande sur t\u00e9l\u00e9phone',n:'si la t\u00e9l\u00e9commande est perdue, ou pour taper une recherche',items:[I('Appairer','smartphone',function(){open()}),I('Oublier tout','trash-2',forget)]}}
 css();setTimeout(loop,1500);
 return {open:open,close:close,row:row,run:run,id:RID,get on(){return S.on},S:S}})();

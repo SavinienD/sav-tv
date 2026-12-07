@@ -119,7 +119,7 @@ def setup():
     try:
         c = req('/System/Configuration', token=tok)
         ch = False
-        for k, v in (('MinResumePct', 1), ('PreferredMetadataLanguage', 'fr'), ('MetadataCountryCode', 'FR'), ('UICulture', 'fr'), ('EnableFolderView', False)):
+        for k, v in (('MinResumePct', 1), ('PreferredMetadataLanguage', 'fr'), ('MetadataCountryCode', 'FR'), ('UICulture', 'fr'), ('EnableFolderView', False), ('LibraryMonitorDelay', 15)):
             if c.get(k) != v: c[k] = v; ch = True
         if ch: req('/System/Configuration', c, token=tok)
     except Exception as e: _log('config', e)

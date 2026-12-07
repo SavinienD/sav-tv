@@ -106,12 +106,25 @@ APP = {   # fichiers de l'appli télé
 }
 
 
+# Marqueur court par crochet (même ordre que les listes) : d'autres agents ajoutent des lignes autour des nôtres
+# (SRCH, AIDE…), le texte complet « b » ne se retrouve alors plus tel quel. Marqueur présent = crochet déjà posé,
+# sinon on le reposerait en double (double rangée « Mon foyer », double import…).
+MARKS = {'relay.py': ['import foyer as FOY', "p[0] == 'foyer': return FOY.handle(", 'FOY.handle_post(', 'def yt_chaines()', "YTC.get('ids') == CH_", 'ex.map(one, CH_)', "YTC['ids'] = CH_", 'def mus_perso(', 'SRC_ = FOY.mus_sources()', "(SRC_['ytm'] or", "if SRC_['deezer'] else", "(SRC_['spotify'] or", "MUS['c'] = SRC_['pays']", "(FOY.langue() if FOY else 'fr').upper()", 'FOY.tw_live()'],
+ 'index.html': ['src="foyer.js"', 'FOYER.on){FOYER.key(e)'],
+ 'keys.js': ['FOYER.close()'],
+ 'sys.js': ['FOYER.setRow(I)'],
+ 'tw.js': ['function TWL()', "broadcasterLanguages:['+TWL()", 'languages:["\'+TWL()+\'"]', "'Top lives '+TWL()", 'FOYER.twAdd(lg)'],
+ 'atv.js': ["R.push({t:'Tes favoris'", "'Lire le top '+PN"],
+ 'mus.js': ['▲ favori', 'FOYER.musFav(S.list[S.i])']}
+
+
 def apply(f, edits, check):
     if not os.path.exists(f): print('ABSENT', f); return False
     raw = open(f, 'rb').read(); crlf = b'\r\n' in raw
     t = raw.decode('utf-8').replace('\r\n', '\n'); n = 0; ok = True
-    for a, b in edits:
-        if b in t: continue                                   # déjà appliqué
+    mk = MARKS.get(os.path.basename(f), [])
+    for i_, (a, b) in enumerate(edits):
+        if b in t or (i_ < len(mk) and mk[i_] in t): continue   # déjà appliqué (ou équivalent remanié par un autre agent)
         if t.count(a) != 1: print('MOTIF INTROUVABLE', os.path.basename(f), repr(a[:70])); ok = False; continue
         if check: print('à appliquer', os.path.basename(f), repr(a[:60])); continue
         t = t.replace(a, b); n += 1

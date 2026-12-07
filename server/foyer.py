@@ -28,7 +28,8 @@ PROFF = os.environ.get('SAVTV_PROFIL') or os.path.join(DATA, 'profil.json')   # 
 SECF = os.environ.get('SAVTV_JETONS') or (os.path.join(os.path.dirname(PROFF), 'jetons.json') if os.environ.get('SAVTV_PROFIL')
                                           else os.path.join(DATA, 'accounts', 'jetons.json'))   # accounts\ : SYSTEM + admins + compte du relais
 LOGF = os.path.join(ROOT, 'relay.log')
-LOCK = threading.RLock()
+_G = globals()   # rechargement à chaud (_fresh) : on garde l'état en mémoire (code Twitch en cours, verrous, caches)
+LOCK = _G.get('LOCK') or threading.RLock()
 TW_TV = 'ue6666qo983tsx6so1t0vnawi233wa'   # client public de l'appli Twitch TV : seul à accepter le code d'appareil sans secret
 TW_WEB = 'kimne78kx3ncx6brgo4mv6wki5h1ko'  # client du site (GQL public : profils, lives, recherche)
 UA = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36'}
@@ -64,7 +65,7 @@ def vide():
             'youtube': {'chaines': [], 'maj': 0},
             'musique': {'pays': '', 'favoris': []}}
 
-_P = {'m': None, 'd': None}
+_P = _G.get('_P') or {'m': None, 'd': None}
 
 
 def _read(fp, default):
@@ -176,7 +177,7 @@ def mus_pays():
     return c if c in PAYS else 'FR'
 
 
-_YTM = {}
+_YTM = _G.get('_YTM') or {}
 def _ytm_chart(gl):
     """Playlist « classement » YouTube Music du pays (premier PL4fGSI1pDJn… de FEmusic_charts), gardée 24 h."""
     c = _YTM.get(gl)
@@ -234,11 +235,13 @@ def gql(q, cid=TW_WEB, token=None):
 
 
 # ---------------------------------------------------------------- Twitch
-DEV = {}   # code d'appareil en cours (un seul à la fois pour le foyer)
+DEV = _G.get('DEV', {})   # code d'appareil en cours (gardé au rechargement : sinon le code affiché sur la télé ne marche plus) (un seul à la fois pour le foyer)
+_DEVL = _G.get('_DEVL') or threading.Lock()   # état du code d'appareil : jamais LOCK (profil) pendant un appel réseau (ordre : _DEVL -> _TOKL -> LOCK)
+_TOKL = _G.get('_TOKL') or threading.Lock()   # un seul renouvellement de jeton à la fois (refresh_token Twitch à usage unique)
 
 
 def tw_code():
-    with LOCK:
+    with _DEVL:
         if DEV.get('exp', 0) - time.time() > 60: return _dev_pub()
         st, j = _form('https://id.twitch.tv/oauth2/device', {'client_id': TW_TV, 'scopes': 'user:read:follows'})
         if st != 200 or 'user_code' not in j: raise RuntimeError('Twitch refuse le code : %s' % j.get('message', st))
@@ -254,7 +257,7 @@ def _dev_pub():
 
 
 def tw_etat():
-    with LOCK:
+    with _DEVL:
         if not DEV:
             c = charge()['twitch'].get('compte')
             return {'etat': 'ok' if c else 'aucun', 'compte': c}
@@ -270,7 +273,7 @@ def tw_etat():
             except Exception as e: log('twitch whoami', repr(e)[:120]); c = None
             if not c: DEV['etat'] = 'refuse'; return _dev_pub()
             DEV['etat'] = 'ok'; log('twitch connecté', c['login'])
-            threading.Thread(target=tw_sync, daemon=True).start()
+            threading.Thread(target=_sync_fond, daemon=True).start()
             r = _dev_pub(); r['compte'] = c; return r
         m = str(j.get('message', '')).lower()
         if 'pending' in m: return _dev_pub()
@@ -290,12 +293,16 @@ def tw_token():
     s = secrets().get('twitch')
     if not s: return None
     if s.get('exp', 0) - time.time() > 300: return s['access']
-    if not s.get('refresh'): return None
-    st, j = _form('https://id.twitch.tv/oauth2/token', {'client_id': TW_TV, 'grant_type': 'refresh_token', 'refresh_token': s['refresh']})
-    if st == 200 and j.get('access_token'): _tw_store(j); return j['access_token']
-    log('twitch refresh refusé', st, str(j.get('message', ''))[:80])
-    if st in (400, 401): set_secret('twitch', None); maj(lambda d: d['twitch'].update({'compte': None}))   # jeton révoqué : reconnecter
-    return None
+    with _TOKL:
+        s = secrets().get('twitch')   # relu sous verrou : un autre thread vient peut-être de renouveler
+        if not s: return None
+        if s.get('exp', 0) - time.time() > 300: return s['access']
+        if not s.get('refresh'): return None
+        st, j = _form('https://id.twitch.tv/oauth2/token', {'client_id': TW_TV, 'grant_type': 'refresh_token', 'refresh_token': s['refresh']})
+        if st == 200 and j.get('access_token'): _tw_store(j); return j['access_token']
+        log('twitch refresh refusé', st, str(j.get('message', ''))[:80])
+        if st in (400, 401): set_secret('twitch', None); maj(lambda d: d['twitch'].update({'compte': None}))   # jeton révoqué : reconnecter
+        return None
 
 
 def _tw_whoami():
@@ -348,7 +355,7 @@ def tw_infos(logins):
             _TW_OK['t'] = time.time()   # Twitch a répondu : un login absent n'existe vraiment pas
         except Exception as e: log('twitch infos', repr(e)[:100])
     return res
-_TW_OK = {}
+_TW_OK = _G.get('_TW_OK', {})
 
 
 def tw_sync():
@@ -367,7 +374,7 @@ def tw_sync():
     return {'ok': 1, 'n': len(S)}
 
 
-_LIVE = {'t': 0, 'k': None, 'd': []}
+_LIVE = _G.get('_LIVE') or {'t': 0, 'k': None, 'd': []}
 
 
 def tw_live():
@@ -389,7 +396,7 @@ def tw_live():
 
 
 def tw_deconnecter():
-    with LOCK:
+    with _DEVL:
         s = secrets().get('twitch') or {}
         if s.get('access'):
             try: _http('https://id.twitch.tv/oauth2/revoke', urllib.parse.urlencode({'client_id': TW_TV, 'token': s['access']}).encode(), {'Content-Type': 'application/x-www-form-urlencoded'})
@@ -624,11 +631,25 @@ def reglages(qs):
     maj(f); return vue()
 
 
+_SYNC = _G.get('_SYNC') or {'busy': False, 'essai': 0.0}; _SYNCL = _G.get('_SYNCL') or threading.Lock()
+
+
+def _sync_fond():
+    """tw_sync en thread de fond : une erreur réseau (URLError, DNS lent) est journalisée, jamais une trace de thread mort."""
+    try: tw_sync()
+    except Exception as e: log('twitch sync', repr(e)[:120])
+    finally: _SYNC['busy'] = False
+
+
 def auto_sync():
-    """À appeler de temps en temps (relais) : relit les suivis Twitch toutes les 6 h."""
+    """À appeler de temps en temps (relais) : relit les suivis Twitch toutes les 6 h. Un seul thread à la fois,
+    et au plus un essai par 10 min si Twitch ne répond pas (sinon un thread de plus à chaque GET /foyer/profil.json)."""
     t = charge()['twitch']
     if t.get('compte') and time.time() - (t.get('maj') or 0) > 6 * 3600:
-        threading.Thread(target=tw_sync, daemon=True).start()
+        with _SYNCL:
+            if _SYNC['busy'] or time.time() - _SYNC['essai'] < 600: return
+            _SYNC.update({'busy': True, 'essai': time.time()})
+        threading.Thread(target=_sync_fond, daemon=True).start()
 
 
 # ---------------------------------------------------------------- HTTP entrant

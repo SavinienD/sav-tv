@@ -15,8 +15,11 @@ APPDIR = os.environ.get('SAVTV_APP') or os.path.join(os.path.dirname(ROOT), 'tv-
 lock = threading.Lock(); cur = {'login': None, 'proc': None, 'last': 0, 'gen': 0}
 
 def log(*a):
-    with open(LOG, 'a', encoding='utf-8') as f: f.write(time.strftime('%m-%d %H:%M:%S ') + ' '.join(map(str, a)) + '\n')
+    try:
+        with open(LOG, 'a', encoding='utf-8') as f: f.write(time.strftime('%m-%d %H:%M:%S ') + ' '.join(map(str, a)) + '\n')
+    except Exception: pass   # journal indisponible : ne tue aucun thread (data_loop, watchdog, ch_loop, twfast)
 
+import dnsguard; dnsguard.install()  # DNS borné (revue 07/12) : avant twfast, qui chaîne son propre cache
 import twfast  # lives Twitch rapides (sessions en mémoire, pré-chauffage) : voir twfast.py
 twfast.LOGF[0] = lambda *a: log(*a)
 twfast.HOT[0] = lambda: [h.get('login') for h in ((HOMEC.get('d') or {}).get('twitch') or HERO.get('items', []))]   # lives de l'accueil (streamers du foyer d'abord) : jeton + variante résolus d'avance
@@ -439,6 +442,10 @@ def ch_loop():
         finally: CH['busy'] = False
         time.sleep(600)
 import epg as EPGM
+try:
+    import remote as RMT  # télécommande sur téléphone : /remote (page du téléphone), /remote/api/..., /remote/tv/... (réseau local seulement)
+    RMT.bind(sys.modules[__name__])
+except Exception as e_: RMT = None; log('remote absent', e_)
 try: import jf as JFM  # Jellyfin (routes /jf/..., images jf: dans /img)
 except Exception as e_: JFM = None; log('jf absent', e_)
 try:
@@ -447,6 +454,10 @@ try:
 except Exception as e_: SRCHM = None; log('search absent', e_)
 try: import foyer as FOY  # profil du foyer : routes /foyer/..., chaînes YouTube, streamers Twitch, pays du top musique
 except Exception as e_: FOY = None; log('foyer absent', e_)
+try:
+    import guide2 as G2M  # Guide TV : /guide2/grid.json, prog.json, cesoir.json, rappels (profil du foyer)
+    G2M.bind(sys.modules[__name__])
+except Exception as e_: G2M = None; log('guide2 absent', e_)
 def epg_loop():
     while True:
         try:
@@ -669,7 +680,7 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         p = self.path.split('?')[0].strip('/').split('/')
         hh_ = (self.headers.get('Host') or '').split(':')[0]
-        if is_tv(self.client_address[0]) and p != ['fps']: SEEN['tv'] = time.time()  # seulement la Samsung (voir is_tv)
+        if is_tv(self.client_address[0]) and p != ['fps'] and p[:2] != ['remote', 'tv']: SEEN['tv'] = time.time()  # seulement la Samsung (voir is_tv)
         if not token_ok(self, '/'.join(p)): return self.send(401, b'jeton requis')
         if re.fullmatch(r'\d+\.\d+\.\d+\.\d+', hh_) and not hh_.startswith('127.') and not APP_TOKEN: HOSTIP['ip'] = hh_  # Oracle : jamais depuis un en-tête Host anonyme (SAVTV_HOST)
 
@@ -698,6 +709,7 @@ class H(BaseHTTPRequestHandler):
             return
         if p == ['idle']: return self.send(200, json.dumps({'tv_s': int(time.time() - SEEN['tv']), 'stream_s': int(time.time() - cur['last']) if cur['last'] else 99999, 'up_s': int(time.time() - SEEN['up']), 'stream_on': bool(cur['proc'] and cur['proc'].poll() is None) or twfast.playing()}).encode(), 'application/json')
         if p == ['ping']: return self.send(200, b'ok')
+        if p and p[0] == 'remote': return RMT.handle(self, p[1:]) if RMT else self.send(404)
         if p == ['version']:
             try: av = re.search(r'<widget[^>]*version="([\d.]+)"', open(os.path.join(APPDIR, 'config.xml'), encoding='utf-8').read()).group(1)
             except Exception: av = ''
@@ -713,6 +725,7 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, open(fp, 'rb').read(), ct)
         if p and p[0] == 'search': return SRCHM.handle(self, p[1:]) if SRCHM else self.send(404)
         if p and p[0] == 'jf': return JFM.handle(self, p[1:]) if JFM else self.send(404)
+        if p and p[0] == 'guide2': return G2M.handle(self, p[1:]) if G2M else self.send(404)
         if p and p[0] == 'foyer': return FOY.handle(self, p[1:]) if FOY else self.send(404)
         if p and p[0] == 'yt' and ytv: return ytv.handle(self, p[1:])
         if p and p[0] == 'films':
@@ -729,7 +742,7 @@ class H(BaseHTTPRequestHandler):
                     if 'del' in qs: L = [x for x in L if x.get('k') != qs['del'][0]]
                     if 'add' in qs or 'del' in qs: json.dump(L[:200], open(WATCHF, 'w', encoding='utf-8'), ensure_ascii=False)
                     return self.send(200, json.dumps(L, ensure_ascii=False).encode(), 'application/json')
-                if p[1:] == ['jellyfin.json']: return self.send(200, json.dumps(jf_home(), ensure_ascii=False).encode(), 'application/json')
+                if p[1:] == ['jellyfin.json']: return self.send(410, b'remplace par /jf')  # ancien chemin : ne renvoie plus le jeton Jellyfin
             except Exception as e:
                 log('films err', p, e); return self.send(502, json.dumps({'err': str(e)[:200]}).encode(), 'application/json')
             return self.send(404)
@@ -838,6 +851,7 @@ def is_tv(ip):  # garde-fou de tv_deploy : seule la Samsung compte comme « tél
     return ip == TVIPC['ip']
 class Srv(ThreadingHTTPServer):  # pas de socket.getfqdn() (DNS lent : jusqu'à 56 s sans écouter)
     daemon_threads = True
+    request_queue_size = 64  # la télé charge ~25 fichiers d'un coup au démarrage (5 par défaut -> refus en rafale)
     allow_reuse_address = os.name != 'nt'  # Windows : SO_REUSEADDR = 2 relais sur le même port ; Linux : nécessaire après restart (TIME_WAIT)
     def server_bind(self):
         import socketserver; socketserver.TCPServer.server_bind(self); self.server_name = 'savtv'; self.server_port = self.server_address[1]

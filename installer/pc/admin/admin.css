@@ -33,3 +33,4 @@ footer{color:var(--mut);font-size:12px;text-align:center}
 .foot{padding-top:12px;border-top:1px solid #262632}
 select{background:var(--card2);color:var(--txt);border:1px solid #33333f;border-radius:9px;padding:7px 9px;font:inherit;margin:0 6px}
 #toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#2c2c3a;padding:12px 20px;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.5);z-index:20}
+[hidden]{display:none!important}

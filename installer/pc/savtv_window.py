@@ -43,7 +43,7 @@ def main():
     for _ in range(20):
         if up(p): break
         time.sleep(1)
-    url = 'http://localhost:%d/admin' % p if up(p) else offline_page(p)
+    url = 'http://localhost:%d/admin/' % p if up(p) else offline_page(p)
     b = browser()
     if b:
         prof = os.path.join(os.environ.get('LOCALAPPDATA', os.path.expanduser('~')), 'SavTV', 'fenetre')

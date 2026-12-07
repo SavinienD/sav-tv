@@ -17,7 +17,7 @@ PACKAGES = ['yt-dlp[default]', 'yt-dlp-ejs', 'streamlink', 'pillow', 'websocket-
 # ---- relais : ce qui part chez les gens
 RELAIS_SKIP_DIRS = {'out', 'imgcache', '__pycache__', '_srch_tmp', 'logs', '.cache', 'tests'}
 RELAIS_SKIP_FILES = {'install_tv.py', 'tv_deploy.py', 'vol_watch.py', 'jf_ensure.py', 'jf_hooks.py'}          # outils propres au PC de Savinien
-RELAIS_SKIP_RE = re.compile(r'(_wait\d*\.py|\.log|\.ts|\.bak.*|\.tmp|\.txt|\.csv|\.env|\.pem|\.key)$', re.I)
+RELAIS_SKIP_RE = re.compile(r'(_wait\d*\.py|_hooks\.py|\.log|\.ts|\.bak.*|\.tmp|\.txt|\.csv|\.env|\.pem|\.key)$', re.I)
 RELAIS_PRIVATE = {'jellyfin_key.json', 'a_voir.json', 'ytv_cache.json', 'yt_favs.json', 'vol_watch.json', 'tv_token.txt', 'tv_ip.txt', 'auto_return.txt',
                   'installed_at.txt', 'home_cache.json'}
 RELAIS_CODE_DATA = {'chaines_base.json', 'ytv_jsc.js'}                      # données livrées avec le code (écrasées à chaque mise à jour)
@@ -37,6 +37,11 @@ def sha256(p):
     with open(p, 'rb') as f:
         for b in iter(lambda: f.read(1 << 20), b''): h.update(b)
     return h.hexdigest()
+
+
+def copy_if_changed(src, dst):
+    if os.path.isfile(dst) and os.path.getsize(dst) == os.path.getsize(src) and sha256(dst) == sha256(src): return
+    shutil.copy2(src, dst)
 
 
 def copytree_filtered(src, dst, skip_dirs, keep):
@@ -62,8 +67,8 @@ def stage_runtime():
     for root, dirs, files in os.walk(py):                 # pas de caches compilés de la machine de construction
         for d in [d for d in dirs if d == '__pycache__']: shutil.rmtree(os.path.join(root, d), ignore_errors=True)
     b = os.path.join(RT, 'bin'); os.makedirs(b, exist_ok=True)
-    for n in ('yt-dlp.exe', 'streamlink.exe'): shutil.copy2(os.path.join(HERE, 'launcher', 'launcher.exe'), os.path.join(b, n))
-    shutil.copy2(DENO_EXE, os.path.join(b, 'deno.exe'))
+    for n in ('yt-dlp.exe', 'streamlink.exe'): copy_if_changed(os.path.join(HERE, 'launcher', 'launcher.exe'), os.path.join(b, n))
+    copy_if_changed(DENO_EXE, os.path.join(b, 'deno.exe'))
     sv = os.path.join(RT, 'service'); os.makedirs(sv, exist_ok=True)
     for n in ('SavTV', 'SavTVJellyfin'):
         shutil.copy2(os.path.join(CACHE, 'WinSW.NET461.exe'), os.path.join(sv, n + '.exe'))
@@ -157,7 +162,7 @@ def main():
     stage_data(o.version)
     hits, nv = secret_scan()
     allowed = set()
-    bad = [h for h in hits if h not in allowed]
+    bad = [h for h in hits if h not in allowed and not (h[0].startswith('data\\tv-iptv\\') and h[1] == '')]
     log('contrôle anti-secrets :', nv, 'valeurs connues vérifiées,', len(hits), 'motifs (valeurs par défaut tolérées),', len(bad), 'problème(s)')
     if bad:
         for h in sorted(set(bad)): log('  !!', h[0], '->', h[1] if 'SECRET' in h[1] else h[1][:40])

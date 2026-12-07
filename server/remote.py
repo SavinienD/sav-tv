@@ -34,13 +34,13 @@ STF = os.environ.get('SAVTV_TELEC') or (os.path.join(os.path.dirname(os.environ[
                                         if os.environ.get('SAVTV_PROFIL') else os.path.join(DATA, 'telecommande.json'))
 PAGE = os.path.join(ROOT, 'pc', 'telecommande.html')
 WAIT = 20          # long-poll (s)
-STALE = 8          # un ordre plus vieux n'est plus joué (télé qui se reconnecte)
+STALE = 8          # une touche plus vieille n'est plus jouée (télé qui se reconnecte) ; 30 s pour texte, recherche, chaîne, film
 CODE_TTL = 600     # code d'appairage (s)
 MAX_TEL = 12       # téléphones gardés (les plus anciens sortent)
 KEYS = ('up', 'down', 'left', 'right', 'ok', 'back', 'red', 'green', 'yellow', 'blue', 'play', 'del') + tuple('0123456789')
 JF_KEYS = ('id', 't', 'ty', 'y', 'g', 'min', 'nep', 'img', 'th', 'bd', 'pct', 'pos')
 TVID = re.compile(r'[A-Za-z0-9]{6,32}')
-G = globals().get('G') or {'R': None, 'cv': threading.Condition(), 'seq': 0, 'q': [], 'tv': {}, 'codes': {}, 'fails': {}, 'rate': {}, 'qr': {}, 'actif': 0}
+G = globals().get('G') or {'R': None, 'cv': threading.Condition(), 'seq': 1, 'q': [], 'tv': {}, 'codes': {}, 'fails': {}, 'rate': {}, 'qr': {}, 'actif': 0}
 ACTIF = 600       # après le dernier usage d'un téléphone, la télé repasse en interrogation lente
 LK = threading.RLock()
 
@@ -146,7 +146,7 @@ def poll(tvid, since, ip, wait=True):
         if since <= 0 or since > G['seq']: return {'s': G['seq'], 'c': [], 'lp': lp}   # première écoute : on part de maintenant
         while True:
             now = time.time()
-            C = [x['c'] for x in G['q'] if x['s'] > since and x['tv'] in ('*', tvid) and now - x['t'] < STALE]
+            C = [x['c'] for x in G['q'] if x['s'] > since and x['tv'] in ('*', tvid) and now - x['t'] < (STALE if x['c'].get('t') == 'k' else 30)]
             if C or now >= end: break
             G['cv'].wait(min(end - now, 5))
             with LK: G['tv'][tvid]['vu'] = time.time()
@@ -365,7 +365,7 @@ d.style.cssText='max-width:880px;margin:24px auto;padding:22px 26px;border-radiu
 d.innerHTML='<img alt="QR code de la télécommande" width="180" height="180" style="border-radius:12px;background:#fff;flex:none" src="/remote/qr.svg"><div><h2 style="margin:0 0 8px;font-size:22px">Télécommande sur téléphone</h2>'+
 '<p style="margin:0 0 10px;opacity:.8;line-height:1.45">Scanne ce QR code avec le téléphone (même Wi-Fi que la télé), puis tape le code à 4 chiffres affiché par la télé. Pratique si la télécommande est perdue ou pour taper une recherche.</p>'+
 '<a id="telecu" style="color:#FF8FA3;word-break:break-all" href="/remote"></a><div id="telecn" style="margin-top:6px;opacity:.6;font-size:14px"></div></div>';
-var r=document.querySelector('main')||document.body;r.appendChild(d);
+d.style.gridColumn='1/-1';var r=document.querySelector('main')||document.body;r.appendChild(d);
 var x=new XMLHttpRequest();x.open('GET','/remote/info.json');x.onload=function(){try{var j=JSON.parse(x.responseText);document.getElementById('telecu').textContent=j.url;document.getElementById('telecu').href=j.url;
 document.getElementById('telecn').textContent=(j.tel?j.tel+' téléphone(s) appairé(s)':'Aucun téléphone appairé')+(j.tvs?' · télé à l\'écoute':'')}catch(e){}};x.send()})();"""
 

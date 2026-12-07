@@ -1,7 +1,7 @@
 // Vérifie que les JS du lanceur (et adaptateurs) sont en ES5 pur (Tizen 3 / Chrome 47 / webOS 3).
-// Usage : node tests/es5_check.js [fichiers...]   (acorn : NODE_PATH=%TEMP%\node_modules ou npm global)
+// Usage : node tests/es5_check.js [fichiers...]   (acorn embarqué : tests/vendor/acorn, aucun npm install)
 const fs = require('fs'), path = require('path');
-let acorn; try { acorn = require('acorn'); } catch (e) { acorn = require(path.join(process.env.APPDATA, 'npm', 'node_modules', 'acorn')); }
+const acorn = require(path.join(__dirname, 'vendor', 'acorn', 'acorn.js'));
 const root = path.join(__dirname, '..', 'savtv_tvsetup');
 let files = process.argv.slice(2);
 if (!files.length) {

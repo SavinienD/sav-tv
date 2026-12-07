@@ -52,6 +52,12 @@ def _pace(gap=0.4):
         w = LAST[0] + gap - time.time()
         if w > 0: time.sleep(w)
         LAST[0] = time.time()
+_SSLC = []  # un seul contexte TLS : ssl.create_default_context() coûte 1,3-1,5 s ici (magasin de certificats Windows, PC chargé)
+def _ssl_ctx():
+    if not _SSLC:
+        import ssl
+        _SSLC.append(ssl.create_default_context())
+    return _SSLC[0]
 POOL = {}; POOLL = threading.Lock()  # connexions HTTPS gardées ouvertes (moins de DNS/TLS : 0,1-0,3 s gagnées par requête)
 def _http(u, data=None, headers=None, timeout=15):
     import http.client, ssl, gzip
@@ -60,8 +66,10 @@ def _http(u, data=None, headers=None, timeout=15):
     pu = urllib.parse.urlsplit(u); host = pu.netloc; path = pu.path + ('?' + pu.query if pu.query else '')
     _pace()
     for attempt in (0, 1):
-        with POOLL: L = POOL.setdefault(host, []); c = L.pop() if L else None
-        if c is None: c = http.client.HTTPSConnection(host, timeout=timeout, context=ssl.create_default_context())
+        c = None
+        if not attempt:  # 2e essai : connexion neuve (une connexion gardée peut avoir été fermée par YouTube, et la suivante aussi)
+            with POOLL: L = POOL.setdefault(host, []); c = L.pop() if L else None
+        if c is None: c = http.client.HTTPSConnection(host, timeout=timeout, context=_ssl_ctx())
         try:
             c.request('POST' if data is not None else 'GET', path, body=data, headers=h); r = c.getresponse(); b = r.read(); st = r.status
             if r.getheader('Content-Encoding') == 'gzip': b = gzip.decompress(b)
@@ -69,6 +77,8 @@ def _http(u, data=None, headers=None, timeout=15):
             c.close()
             if attempt: raise
             continue
+        except Exception:
+            c.close(); raise
         with POOLL:
             if len(POOL[host]) < 3 and not r.will_close: POOL[host].append(c)
             else: c.close()
@@ -232,7 +242,16 @@ def channel_fetch(cid, c=''):
             DB['ch'][cid] = {'t': int(time.time()), 'n': name or (DB['ch'].get(cid) or {}).get('n', ''), 'av': av or (DB['ch'].get(cid) or {}).get('av', ''), 'subs': subs,
                              'ban': ban, 'items': L[:30]}
         DIRTY[0] = DIRTY[0] or time.time()
+        _db_trim()
     return {'ch': {'id': cid, 'n': name, 'av': av, 'subs': subs, 'h': handle, 'ban': ban, 'desc': (md.get('description') or '')[:300]}, 'items': L, 'c': cont(r)}
+CH_EXTRA = 150  # chaînes visitées (hors favoris et thèmes) gardées dans le cache disque, les plus récentes
+def _db_trim():
+    try: keep = set(all_ch()[0])
+    except Exception: return
+    with DBL:
+        extra = [k for k in DB['ch'] if k not in keep]
+        if len(extra) > CH_EXTRA:
+            for k in sorted(extra, key=lambda k: (DB['ch'].get(k) or {}).get('t', 0))[:len(extra) - CH_EXTRA]: DB['ch'].pop(k, None)
 def dest_fetch(k):
     r = it('browse', {'browseId': DEST[k]}); L = items(r)
     if L:
@@ -419,9 +438,19 @@ def _ydl(name):
         YD[name] = yt_dlp.YoutubeDL(o)
     return YD[name]
 PEND = {}  # vid -> Event (résolution en cours : on la rejoint au lieu d'en lancer une 2e)
+YTU_MAX = 400  # URL de lecture gardées dans relay.YTU (≈ 2 Ko chacune) : périmées (> 3 h) puis les plus anciennes retirées
+def _ytu_trim():
+    Y = B['YTU']
+    if len(Y) <= YTU_MAX: return
+    try:
+        now = time.time()
+        for k in [k for k, v in list(Y.items()) if now - v[0] > 3 * 3600]: Y.pop(k, None)
+        if len(Y) > YTU_MAX:
+            for k in sorted(list(Y), key=lambda k: (Y.get(k) or (0,))[0])[:len(Y) - YTU_MAX]: Y.pop(k, None)
+    except Exception as e: log('ytu', e)
 def _set_prog(vid):
     i = INFO.get(vid)
-    if i and i.get('vu') and time.time() >= i.get('at', 0) - 0.2: B['YTU'][ykey(vid)] = (i['t'], i['vu'], i['au'])
+    if i and i.get('vu') and time.time() >= i.get('at', 0) - 0.2: B['YTU'][ykey(vid)] = (i['t'], i['vu'], i['au']); _ytu_trim()
 def resolve(vid, who='play'):
     """Client tv_samsung (MP4 progressif lu par tranches, 1080p H.264). YouTube impose une attente = durée de la pub
     (available_at, souvent 5-8 s) avant que les URL répondent : les URL n'entrent dans relay.YTU qu'à cette heure-là."""
@@ -496,22 +525,29 @@ def ready(vid):
 def relay_resolve(login, q='', now=True):
     """Pour relay.py (_yt_resolve) : clé y_<hex> ou q_… (recherche « artiste titre ») -> (url vidéo, url audio).
     now=True : lisible tout de suite (attente imposée écoulée ou HLS visionos) ; now=False : pré-chargement (URL valables plus tard)."""
-    if login.startswith('y_'): vid = bytes.fromhex(login[2:]).decode()
+    if login.startswith('y_'):
+        try: vid = bytes.fromhex(login[2:]).decode()
+        except ValueError: vid = ''
+        if not VID.fullmatch(vid): raise ValueError('clé YouTube invalide')
     elif q: vid = next(x['id'] for x in search(q + ' clip officiel')['items'] if x.get('type') != 'ch')
     else: raise ValueError('clé YouTube inconnue')
     if now:
         ready(vid); c = B['YTU'].get(ykey(vid)); return c[1], c[2]
     i = resolve(vid, 'pre'); return i['vu'], i['au']
-PQ = []; PQE = threading.Event()
+PQ = []; PQE = threading.Event(); PQL = threading.Lock()
 def prefetch(vid):
     if vid in INFO and time.time() - INFO[vid]['t'] < 2.5 * 3600: return
-    if vid in PQ: PQ.remove(vid)
-    PQ.insert(0, vid); del PQ[3:]; PQE.set()
+    with PQL:
+        try: PQ.remove(vid)
+        except ValueError: pass  # déjà pris par pre_worker entre-temps
+        PQ.insert(0, vid); del PQ[3:]
+    PQE.set()
 def pre_worker():
     while True:
         PQE.wait(); PQE.clear()
-        while PQ:
-            vid = PQ.pop(0)
+        while True:
+            with PQL: vid = PQ.pop(0) if PQ else None
+            if vid is None: break
             try: resolve(vid, 'pre')
             except Exception as e: log('pre', vid, e)
             time.sleep(0.5)
@@ -529,14 +565,30 @@ def subs(vid):
         log('subs', vid, str(e)[:80]); return {'kind': i.get('skind', ''), 'lang': i.get('lang', ''), 'cues': [], 'err': 'indisponible'}
 
 # ---------- solveur de défis persistant (évite ~1,2 s de deno par vidéo) ----------
-JSCF = os.path.join(ROOT, 'ytv_jsc.js'); JS = {'p': None, 'known': set(), 'lock': threading.Lock()}
+JSCF = os.path.join(ROOT, 'ytv_jsc.js'); JS = {'p': None, 'known': set(), 'lock': threading.Lock(), 'timeout': 8.0, 'q': None}
+def _jsc_kill():
+    """Solveur muet, mort ou désynchronisé : on le tue (sinon deno orphelin, ~50 Mo) ; le prochain appel en relance un."""
+    p = JS['p']; JS['p'] = None; JS['known'] = set()
+    if p:
+        try: p.kill()
+        except Exception: pass
+        for f in (p.stdin, p.stdout):
+            try: f.close()
+            except Exception: pass
+def _jsc_reader(p, q):
+    try:
+        for line in iter(p.stdout.readline, b''): q.put(line)
+    except Exception: pass
+    q.put(b'')
 def _jsc_proc():
-    import subprocess, shutil
+    import subprocess, shutil, queue
     p = JS['p']
     if p and p.poll() is None: return p
+    if p: _jsc_kill()
     deno = shutil.which('deno') or os.path.expandvars(r'%LOCALAPPDATA%\Microsoft\WinGet\Packages\DenoLand.Deno_Microsoft.Winget.Source_8wekyb3d8bbwe\deno.exe')
     JS['p'] = subprocess.Popen([deno, 'run', '--no-prompt', '--no-remote', '--no-npm', '--no-config', '--no-lock', JSCF], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.DEVNULL, creationflags=0x08000000 if os.name == 'nt' else 0)
+    JS['q'] = queue.Queue(); threading.Thread(target=_jsc_reader, args=(JS['p'], JS['q']), daemon=True).start()
     JS['known'] = set(); return JS['p']
 def _jsc_ask(player, reqs):
     import hashlib
@@ -544,8 +596,11 @@ def _jsc_ask(player, reqs):
     with JS['lock']:
         p = _jsc_proc(); m = {'k': k, 'requests': reqs}
         if k not in JS['known']: m['pp'] = player
-        p.stdin.write((json.dumps(m) + '\n').encode()); p.stdin.flush()
-        out = json.loads(p.stdout.readline() or b'{"type":"error","error":"solveur arrete"}')
+        try:  # jamais d'attente sans fin : ce verrou (et celui de yt-dlp) bloquerait toutes les lectures YouTube
+            p.stdin.write((json.dumps(m) + '\n').encode()); p.stdin.flush()
+            out = json.loads(JS['q'].get(timeout=JS['timeout']) or b'{"type":"error","error":"solveur arrete"}')
+        except Exception:
+            _jsc_kill(); raise
         if out.get('type') == 'result': JS['known'].add(k)
         return out
 def _patch_jsc():
@@ -565,7 +620,7 @@ def _patch_jsc():
                     out = _jsc_ask(*q)
                     if out.get('type') == 'result': return json.dumps(out)
                     log('jsc', str(out)[:160])
-                except Exception as e: log('jsc', e); JS['p'] = None
+                except Exception as e: log('jsc', repr(e)[:120])  # _jsc_ask a déjà tué le solveur
             return orun(self, stdin)
         ejs.EJSBaseJCP._construct_stdin = cs; deno.DenoJCP._run_js_runtime = run; deno.DenoJCP._savtv = 1
     except Exception as e: log('patch jsc', e)
@@ -590,7 +645,7 @@ def hls_playlist(key, d=0.0, t0=0.0, s=''):
     if (key, s) not in HSEEN:
         HSEEN[(key, s)] = time.time()
         if len(HSEEN) > 60:
-            for k in sorted(HSEEN, key=HSEEN.get)[:20]: HSEEN.pop(k, None)
+            for k in sorted(list(HSEEN.items()), key=lambda kv: kv[1])[:20]: HSEEN.pop(k[0], None)
     first = time.time() - HSEEN.get((key, s), 0) < 1.5  # 1re demande (et ses doublons immédiats) : 3 segments seulement
     if first: segs = segs[:3]
     tot = sum(float((re.search(r'#EXTINF:([\d.]+)', e) or re.search('(0)', '0')).group(1)) for e, _ in segs)

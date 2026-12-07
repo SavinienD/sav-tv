@@ -4,7 +4,7 @@
     python -m unittest tests.test_tizen -v        (depuis la racine savtv-tvsetup)
 
 Ports : 127.0.0.1 en ports éphémères uniquement (jamais 8899/8898/8897, jamais une vraie télé).
-Témoins de signature : build/tizen-fixtures (produits par le CLI Tizen, voir son README.md) ;
+Témoins de signature : tests/fixtures/tizen (produits par le CLI Tizen, voir son README.md ; aucun Java requis) ;
 SAVTV_TIZEN_CLI=1 relance aussi le CLI isolé (build/tizen-cli) pour un témoin tout frais (~1 min).
 """
 from __future__ import annotations
@@ -39,7 +39,7 @@ from savtv_tvsetup import common  # noqa: E402
 from savtv_tvsetup import tizen  # noqa: E402
 from savtv_tvsetup.tizen import certs, sdb as sdbmod, signing, tvinfo  # noqa: E402
 
-FIX = ROOT / "build" / "tizen-fixtures"
+FIX = Path(os.environ.get("SAVTV_TIZEN_FIXTURES") or (HERE / "fixtures" / "tizen"))   # versionnés
 TEST_PW = "testpass123"           # certificat de TEST jetable (pas un secret)
 APP_ID = tizen.APP_ID
 tizen.VERIFY_TIMEOUT = 2.0         # la fausse télé répond tout de suite
@@ -106,7 +106,7 @@ class SignatureTests(unittest.TestCase):
     def test_cli_fresh(self):
         """(lent, optionnel) Relance le CLI officiel isolé et compare."""
         cli = ROOT / "build" / "tizen-cli" / "tools" / "ide" / "bin" / "tizen.bat"
-        if os.environ.get("SAVTV_TIZEN_CLI") != "1" or not cli.exists():
+        if os.environ.get("SAVTV_TIZEN_CLI") != "1" or not cli.exists() or os.name != "nt":
             self.skipTest("SAVTV_TIZEN_CLI=1 et build/tizen-cli requis")
         with tempfile.TemporaryDirectory() as td:
             ref = Path(td) / "cli"

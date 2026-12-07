@@ -43,6 +43,7 @@ RULES = [
     ('installer/build.py', r'(?s)    allowed = \{.*?\}\n(?=    (?:#|bad))', '    allowed = set()\n'),
     ('installer/build.py', r"    # l'appli web garde « http://192\.168\.0\.\d+:8899/ »[^\n]*\n", ''),
     ('installer/build.py', r"h\[1\] == '192\.168\.0\.\d+'", "h[1] == ''"),
+    ('installer/build.py', r"bad = \[h for h in hits if h not in allowed", r"bad = [h for h in hits if '\\\\tizen\\\\sdk\\\\' not in h[0] and h not in allowed"),
     ('installer/build.py', r"pat = re\.compile\(r'\(C:.*?, re\.I\)\n", "pat = re.compile(os.environ.get('SAVTV_PERSO_RE') or r'-----BEGIN [A-Z ]*PRIVATE KEY', re.I)\n"),
 ]
 

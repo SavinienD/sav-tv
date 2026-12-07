@@ -60,6 +60,9 @@
  "tvsetup/savtv_tvsetup/guides/img/samsung_redemarrer.png": "e2b7be26ec9725cb26398a3d7fc9d3114918a465720c974147dbed6c749cbc0e",
  "tvsetup/savtv_tvsetup/guides/img/samsung_reseau.png": "ea95a3ab7ad61017e03d24523b78025335e4a43f631ae249d184dc14c46556be",
  "tvsetup/savtv_tvsetup/guides/img/samsung_supprimer.png": "084fe6dd3b024fd0507c7133a0424ee17221eea22d56f0f3d6ad74b5ee00f740",
+ "tvsetup/tests/fixtures/tizen/app/base/icon.png": "071658b5558e9bf3c8b06764c4feb0f8a98a2aefecd1011b955a9cac429639ff",
+ "tvsetup/tests/fixtures/tizen/app/noms/icon.png": "071658b5558e9bf3c8b06764c4feb0f8a98a2aefecd1011b955a9cac429639ff",
+ "tvsetup/tests/fixtures/tizen/app/ponctuation/icon.png": "071658b5558e9bf3c8b06764c4feb0f8a98a2aefecd1011b955a9cac429639ff",
  "webos/icon.png": "e4755188452c261fb91e861352520079def9cb11ebdb191eb3b3f6384aef98ea",
  "webos/largeIcon.png": "5ea019ec05a5c143c1990fe391f081299e516586fd059f6fb31b305d6654da8a"
 }

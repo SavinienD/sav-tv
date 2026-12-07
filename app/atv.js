@@ -62,13 +62,13 @@ function showInfo(){var it=cur();if(!it){return}
  var pb=info.querySelector('.pb');if(it.kind=='live'){pb.style.display='block';pb.firstChild.style.width=pct(it.s,it.e)+'%'}else if(it.pct){pb.style.display='block';pb.firstChild.style.width=it.pct+'%'}else pb.style.display='none';
  var u=it.bd?(it.abs?it.bd:img(it.bd,960,540)):'';clearTimeout(S.bdT);S.bdT=setTimeout(function(){if(u&&u!=S.lastBd){S.lastBd=u;bds[S.bdi?0:1].src=u}},450)}
 function getJ(u,cb){var x=new XMLHttpRequest();x.open('GET',RL+u);x.timeout=60000;x.onload=function(){var d=null;if(x.status==200)try{d=JSON.parse(x.responseText)}catch(e){}if(d&&d.err)d=null;cb(d)};x.onerror=x.ontimeout=function(){cb(null)};x.send()}
-function fail(src){ld.textContent='Serveur injoignable — réessai…';if(!S.rows.length){S.zone='tabs';drawTabs()}setTimeout(function(){if((S.src||'home')==src)load()},5000)}
+function fail(src){ld.textContent=src=='mus'?'Classements musique en préparation — réessai…':'Serveur injoignable — réessai…';if(!S.rows.length){S.zone='tabs';drawTabs()}setTimeout(function(){if((S.src||'home')==src)load()},5000)}
 function loadAvoir(){getJ('films/avoir.json',function(r){if(r&&r.length!==undefined){S.avoir=r;if(S.on&&S.data&&(S.src||'home')!='mus')render()}})}
 function load(){if((S.src||'home')!='mus')loadAvoir();var src=S.src||'home';
  if(window.JF&&(src=='home'||src=='flm'))JF.load(function(ch){if(ch&&S.on&&(S.src||'home')==src&&S.data){var top=S.r==0&&S.R[0]&&!S.R[0].c;render();if(top&&S.r){S.r=0;layout()}}});
  if(src=='tw'){TWA.load(function(ok){if(S.src!='tw')return;if(!ok){ld.textContent='Twitch injoignable — réessai…';S.zone='tabs';drawTabs();setTimeout(function(){if(S.src=='tw')load()},5000);return}S.data={tw:TWA.S.rows};render()});return}
  if(src=='flm'){getJ('films/pluto.json',function(F){if(S.src!='flm')return;if(!F){fail(src);return}S.data={films:F,series:[],flmtab:1};render();getJ('films/series.json',function(Se){if(S.src!='flm'||!Se||!Se.length)return;S.data={films:F,series:Se,flmtab:1};render()})});return}
- if(src=='mus'){getJ('music.json',function(M){if(S.src!='mus')return;if(!M){fail(src);return}S.data={mus:M};render()});return}
+ if(src=='mus'){getJ('music.json',function(M){if(S.src!='mus')return;if(!M){fail(src);return}if(M.off){S.data={mus:{}};render();ld.style.display='block';ld.textContent=M.msg||'Musique indisponible sur ce serveur';S.zone='tabs';drawTabs();return}S.data={mus:M};render()});return}
  var x=new XMLHttpRequest();x.open('GET',RL+'home.json');x.timeout=30000;
  x.onload=function(){if((S.src||'home')!=src)return;var d=null;if(x.status==200)try{d=JSON.parse(x.responseText)}catch(e){}if(d&&d.err)d=null;if(!d){ld.textContent='Serveur injoignable — réessai…';S.zone='tabs';drawTabs();setTimeout(load,5000);return}S.data=d;render()};
  x.onerror=x.ontimeout=function(){ld.textContent='Serveur injoignable — réessai…';if(!S.rows.length){S.zone='tabs';drawTabs()}setTimeout(load,5000)};x.send()}

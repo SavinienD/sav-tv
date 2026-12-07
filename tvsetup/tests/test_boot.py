@@ -21,9 +21,10 @@ ROOT = HERE.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(HERE))
 import fake_server  # noqa: E402
+from _env import SKIP, find_chrome, kill_tree  # noqa: E402
 from savtv_tvsetup import appbuild, common  # noqa: E402
 
-CHROME = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+CHROME = find_chrome()
 FAKE_TZ = common.WEBAPP_SRC / "tests" / "e2e" / "fake_tizen.js"
 
 
@@ -111,8 +112,7 @@ class Tab:
             self.ws.close()
         except Exception:
             pass
-        subprocess.run(["taskkill", "/PID", str(self.proc.pid), "/T", "/F"], stdin=subprocess.DEVNULL,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+        kill_tree(self.proc)
         shutil.rmtree(self.profile, ignore_errors=True)
 
 
@@ -149,6 +149,9 @@ def main():
     ap.add_argument("--shots", default=str(ROOT / "build" / "test_boot"))
     ap.add_argument("--only", default="", help="ex. A,B,E")
     a = ap.parse_args()
+    if not CHROME:
+        print("RESULTAT SAUTÉ : Chrome/Chromium introuvable (SAVTV_CHROME)")
+        return SKIP
     only = set(a.only.upper().split(",")) if a.only else set("ABCDE")
     if not a.port:
         s = socket.socket(); s.bind(("127.0.0.1", 0)); a.port = s.getsockname()[1]; s.close()

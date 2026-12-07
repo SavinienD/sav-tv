@@ -71,7 +71,7 @@ var tst,tT;function toast(t,ms){if(!tst){tst=el('div','');tst.id='toast';documen
 /* ---------- mesure fps réelle (pendant la navigation) ---------- */
 var F={on:false,last:0,t0:0,n:0,worst:0,prev:0,scr:''};
 function fpsLoop(ts){if(!F.on)return;if(F.prev){var g=ts-F.prev;if(g>F.worst)F.worst=g}F.prev=ts;F.n++;
- if(ts-F.last>1200){F.on=false;var dur=ts-F.t0;if(dur>600&&F.n>5){var fps=Math.round((F.n-1)*1000/dur);var x=new XMLHttpRequest();x.open('GET',RL+'fps/'+encodeURIComponent((/Tizen/.test(navigator.userAgent)?'TV ':'PC ')+F.scr+' fps='+fps+' pire='+Math.round(F.worst)+'ms n='+F.n));x.send()}return}
+ if(ts-F.last>1200){F.on=false;var dur=ts-F.t0;if(dur>600&&dur<15000&&F.n>5){var fps=Math.round((F.n-1)*1000/dur);var x=new XMLHttpRequest();x.open('GET',RL+'fps/'+encodeURIComponent((/Tizen/.test(navigator.userAgent)?'TV ':'PC ')+F.scr+' fps='+fps+' pire='+Math.round(F.worst)+'ms n='+F.n));x.send()}return}
  requestAnimationFrame(fpsLoop)}
 document.addEventListener('keydown',function(){var now=performance.now();F.last=now;if(!F.on){F.on=true;F.t0=now;F.n=0;F.worst=0;F.prev=0;F.scr=(window.ATV&&ATV.on?'accueil':'')+(window.CHN&&CHN.on?'chaines':'')+(window.FLM&&FLM.on?'films':'')+(window.SYS&&SYS.on?'home':'')+(window.TWA&&TWA.on?'twitch':'')||'iptv';requestAnimationFrame(fpsLoop)}},true);
 return {rimg:rimg,K:K,Shelf:Shelf,showTop:showTop,toast:toast,esc:esc,kfmt:kfmt,el:el,RL:RL}})();

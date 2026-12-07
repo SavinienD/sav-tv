@@ -21,7 +21,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
-from test_boot import Tab  # noqa: E402
+from test_boot import CHROME, Tab  # noqa: E402
+from _env import SKIP  # noqa: E402
 
 FAKE = [
     {"ip": "10.255.255.10", "platform": "samsung", "brand": "Samsung", "model": "UE50TU7105", "name": "[TV] Salon", "os": "Tizen",
@@ -36,10 +37,16 @@ FAKE = [
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--pc", default=str(Path.home() / "savtv-pc"))
+    ap.add_argument("--pc", default=None, help="dossier qui contient pc/admin.py (défaut : SAVTV_PC_SRC, ../pc, ~/savtv-pc)")
     ap.add_argument("--shots", default=str(ROOT / "build" / "test_admin_tv"))
     ap.add_argument("--real-scan", action="store_true", help="faire aussi une vraie recherche (lecture seule)")
     a = ap.parse_args()
+    if not a.pc:
+        cands = [os.environ.get("SAVTV_PC_SRC"), ROOT.parent, ROOT.parent / "pc", Path.home() / "savtv-pc"]
+        a.pc = next((str(c) for c in cands if c and (Path(c) / "pc" / "admin.py").is_file()), None)
+    if not a.pc or not CHROME:
+        print("RESULTAT SAUTÉ : " + ("appli PC (pc/admin.py) introuvable, SAVTV_PC_SRC" if not a.pc else "Chrome introuvable"))
+        return SKIP
     shots = Path(a.shots); shots.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix="savtv_admin_tv_"))
     (tmp / "tvsetup").mkdir()
@@ -58,6 +65,11 @@ def main():
     admin.C.update(cfg={"port": 8899}, data=str(tmp), home=str(tmp), relais=str(tmp), appweb=os.environ.get("SAVTV_WEBAPP_SRC", ""),
                    log=lambda *x: logs.append(" ".join(map(str, x))), version="test", act={"lan": 0})
     os.environ["SAVTV_HOST"] = "192.168.1.20"
+    # ISOLEMENT : seule l'extension « tv » est chargée (les autres, ex. « update », créent des tâches
+    # planifiées Windows ou interrogent GitHub : jamais depuis ce banc).
+    _orig_plugin = admin.plugin
+    admin.plugin = lambda name: _orig_plugin(name) if name == "tv" else None
+    admin.plugins_info = lambda: [{"name": "tv", **(getattr(_orig_plugin("tv"), "INFO", None) or {})}]
     admin.status = lambda: {"version": "test", "pc": "PC-TEST", "ip": "192.168.1.20", "ips": ["192.168.1.20"], "port": 8899,
                             "url_tv": "http://192.168.1.20:8899/app/index.html", "urls": [], "mdns": "savtv.local", "mdns_stats": {"mdns": 0, "ssdp": 0},
                             "uptime_s": 60, "jellyfin": {"ok": True, "version": "test"}, "tvs": [], "outils": {}, "plugins": admin.plugins_info(), "data": str(tmp)}

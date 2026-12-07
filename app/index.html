@@ -11,7 +11,7 @@ video{position:absolute;left:0;top:0;width:1920px;height:1080px;background:#000}
 function send(t){if(n++>30)return;try{var x=new XMLHttpRequest();x.open('GET',B+'log/'+encodeURIComponent('JSERR '+t));x.send()}catch(e){}}
 window.onerror=function(m,src,l,c,e){send(m+' @'+String(src).split('/').pop()+':'+l+':'+c+(e&&e.stack?' | '+String(e.stack).slice(0,300):''))};
 window.addEventListener('unhandledrejection',function(ev){send('promise '+(ev.reason&&ev.reason.message||ev.reason))});
-window.addEventListener('load',function(){send0()});function send0(){try{var x=new XMLHttpRequest();x.open('GET',B+'log/'+encodeURIComponent('boot ok ua='+navigator.userAgent.slice(0,80)));x.send()}catch(e){}}})();
+window.addEventListener('load',function(){send0()});function send0(){try{var x=new XMLHttpRequest();x.open('GET',B+'log/'+encodeURIComponent('boot ok t='+(window.performance&&performance.now?Math.round(performance.now()):-1)+'ms ua='+navigator.userAgent.slice(0,80)));x.send()}catch(e){}}})();
 </script>
 <script>/* Jeton de l'appli (serveur public) : ajouté aux requêtes XHR vers le serveur Sav TV seulement. */
 (function(){var T='',S='';try{T=localStorage.getItem('savtv_tok')||'';S=localStorage.getItem('savtv_server')||''}catch(e){}if(!T)return;var O=location.protocol+'//'+location.host+'/',o=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){if(typeof u=='string'&&(!/^[a-z]+:/i.test(u)||(S&&u.indexOf(S)==0)||u.indexOf(O)==0))u+=(u.indexOf('?')<0?'?':'&')+'tok='+encodeURIComponent(T);var a=[].slice.call(arguments);a[1]=u;return o.apply(this,a)}})();</script>
@@ -30,6 +30,7 @@ window.addEventListener('load',function(){send0()});function send0(){try{var x=n
 <script src="aide.js"></script>
 <script src="guide2.js"></script>
 <script src="keys.js"></script>
+<script src="tele_mem.js"></script>
 <script src="telec.js"></script>
 <script>
 /* Mise à l'échelle 720p / 1080p / 4K : la page est dessinée en 1920x1080 puis zoomée. */

@@ -53,16 +53,20 @@ __all__ = ["install", "update", "find_apk", "probe", "discover", "shutdown", "pa
 # --------------------------------------------------------------------------- APK
 
 def _apk_candidates() -> list:
-    """APK « public » seulement (sans adresse de PC gravée) : SAVTV_APK, <ProgramData>\\SavTV\\apk,
+    """APK « public » seulement (sans adresse de PC gravée) : SAVTV_APK, <DATA>\\apk (DATA = parent du
+    dossier de données tvsetup), <ProgramData>\\SavTV\\apk,
     build/, puis tv-iptv/android/SavTV-androidtv-public-*.apk (poste de développement)."""
     import os
     c = []
     env = os.environ.get("SAVTV_APK")
     if env:
         c.append(Path(env))
+    dirs = [common.data_dir().parent / "apk"]          # <DATA>\apk (mise à jour : APK de la Release)
     pd = common._programdata()
-    if pd:
-        c += sorted((pd / "apk").glob("SavTV*.apk"))
+    if pd and pd / "apk" not in dirs:
+        dirs.append(pd / "apk")
+    for d in dirs:
+        c += sorted(d.glob("SavTV*.apk"))
     c += sorted(BUILD_DIR.glob("SavTV_*.apk"))
     c += sorted((WEBAPP_SRC / "android").glob("SavTV-androidtv-public-*.apk"))
     return [p for p in c if p.is_file()]

@@ -42,7 +42,9 @@ from savtv_tvsetup import webos  # noqa: E402
 from savtv_tvsetup.webos import devmode as dm  # noqa: E402
 from savtv_tvsetup.webos import ipk as ipkmod  # noqa: E402
 
-CHROME = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _env import find_chrome  # noqa: E402
+CHROME = find_chrome() or ""
 REF_IPK_URL = ("https://github.com/webosbrew/youtube-webos/releases/download/v0.5.3/"
                "youtube.leanback.v4_0.5.3_all.ipk")      # construit par « ares-package -n » (@webos-tools/cli)
 SCHEMA_URL = "https://raw.githubusercontent.com/webos-tools/cli/develop/files/schema/ApplicationDescription.schema"
@@ -604,7 +606,7 @@ class TestShim(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        if not Path(CHROME).is_file():
+        if not CHROME or not Path(CHROME).is_file():
             raise unittest.SkipTest("Chrome absent")
         try:
             import websocket  # noqa: F401

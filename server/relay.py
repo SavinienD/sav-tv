@@ -1,6 +1,7 @@
 """Relais Twitch pour la télé (Sav TV) : remuxe un live Twitch fMP4 en HLS MPEG-TS (copie, sans réencodage).
 GET http://<pc>:8899/tw/<login>/index.m3u8  -> lance ffmpeg pour <login> (un seul à la fois), sert la playlist TS.
 Arrêt automatique de ffmpeg après 40 s sans requête.  `python relay.py ensure` = démarre le serveur s'il ne tourne pas."""
+import http.client
 import json, os, re, shutil, socket, subprocess, sys, threading, time, urllib.parse, urllib.request
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 PORT = int(os.environ.get('SAVTV_PORT', '8899'))
@@ -537,7 +538,10 @@ def mus_perso(d):  # favoris musique du foyer : clé y_… (vidéo YouTube) ou q
         else: k = 'q_f' + hashlib.md5(x.get('q', '').encode()).hexdigest()[:10]; MUS['q'][k] = x.get('q', '')
         F.append({'k': k, 'id': x.get('id', ''), 't': x.get('t', ''), 'a': x.get('a', ''), 'img': x.get('img', '')})
     d['fav'] = F; return d
+MUSL = threading.Lock()  # qa_musique : un seul calcul du top musique à la fois
 def music_json():
+    with MUSL: return _music_json_calc()
+def _music_json_calc():
     SRC_ = FOY.mus_sources() if FOY else {'pays': 'FR', 'nom': 'France', 'ytm': None, 'deezer': 1109890291, 'spotify': '37i9dQZEVXbIPWwFssbupI'}
     if MUS['d'] and time.time() - MUS['t'] < 3 * 3600 and MUS.get('c') == SRC_['pays']: return mus_perso(MUS['d'])
     d = {'ytm': [], 'spotify': [], 'deezer': [], 'pays': SRC_['nom']}; Q = {}
@@ -630,6 +634,10 @@ def _yt_resolve(login, now=True):
 try:
     import ytv; ytv.bind(YTU=YTU, log=log, music=music_json)
 except Exception as e_: ytv = None; log('ytv absent', e_)
+try:
+    import delegue as DLG  # YouTube sur Oracle : lecture par le relais du PC (tunnel SSH), sinon YouTube/Musique masqués ; serveur délégué 127.0.0.1 sur le PC
+    DLG.bind(sys.modules[__name__])
+except Exception as e_: DLG = None; log('delegue absent', e_)
 def home_json():
     now = time.time(); E = EPGM.load().get('epg', {}); L = chaines.load().get('list', []); live = []
     for c in L:
@@ -683,6 +691,7 @@ class H(BaseHTTPRequestHandler):
         if is_tv(self.client_address[0]) and p != ['fps'] and p[:2] != ['remote', 'tv']: SEEN['tv'] = time.time()  # seulement la Samsung (voir is_tv)
         if not token_ok(self, '/'.join(p)): return self.send(401, b'jeton requis')
         if re.fullmatch(r'\d+\.\d+\.\d+\.\d+', hh_) and not hh_.startswith('127.') and not APP_TOKEN: HOSTIP['ip'] = hh_  # Oracle : jamais depuis un en-tête Host anonyme (SAVTV_HOST)
+        if DLG and DLG.route(self, p): return  # Oracle : YouTube/Musique par le PC ou masqués proprement (delegue.py)
 
         if len(p) == 3 and p[0] == 'ytp' and self.client_address[0].startswith('127.'):  # googlevideo par tranches de 10 Mo (sinon bridé à ~0,8 Mo/s)
             c = YTU.get(p[1])
@@ -697,14 +706,21 @@ class H(BaseHTTPRequestHandler):
             if rg: self.send_header('Content-Range', 'bytes %d-%d/%d' % (s0, clen - 1, clen))
             self.end_headers(); pos = s0; CH = 10 * 1024 * 1024
             try:
-                while pos < clen:
+                tries = 0
+                while pos < clen:  # une tranche coupée avant sa fin (googlevideo « partial file ») est redemandée depuis pos, 3 fois au plus
                     e_ = min(clen - 1, pos + CH - 1)
-                    with urllib.request.urlopen(urllib.request.Request(u + '&range=%d-%d' % (pos, e_), headers={'User-Agent': 'Mozilla/5.0'}), timeout=20) as r_:
-                        while True:
-                            b_ = r_.read(256 * 1024)
-                            if not b_: break
-                            self.wfile.write(b_); pos += len(b_)
-                    if pos <= e_: break
+                    try:
+                        with urllib.request.urlopen(urllib.request.Request(u + '&range=%d-%d' % (pos, e_), headers={'User-Agent': 'Mozilla/5.0'}), timeout=20) as r_:
+                            while True:
+                                b_ = r_.read(256 * 1024)
+                                if not b_: break
+                                self.wfile.write(b_); pos += len(b_)
+                    except (urllib.error.URLError, TimeoutError, http.client.IncompleteRead) as ex_:
+                        if isinstance(ex_, http.client.IncompleteRead) and ex_.partial: self.wfile.write(ex_.partial); pos += len(ex_.partial)
+                    if pos <= e_:
+                        tries += 1
+                        if tries > 3: break
+                    else: tries = 0
             except (ConnectionError, OSError, urllib.error.URLError): pass
             return
         if p == ['idle']: return self.send(200, json.dumps({'tv_s': int(time.time() - SEEN['tv']), 'stream_s': int(time.time() - cur['last']) if cur['last'] else 99999, 'up_s': int(time.time() - SEEN['up']), 'stream_on': bool(cur['proc'] and cur['proc'].poll() is None) or twfast.playing()}).encode(), 'application/json')
@@ -818,6 +834,9 @@ class H(BaseHTTPRequestHandler):
             return twfast.handle(self, p[1], p[2])
         if len(p) != 3 or p[0] != 'tw' or not re.fullmatch(r'[a-z0-9_]{2,30}', p[1]): return self.send(404)
         login, f = p[1], p[2]
+        if f == 'start' and login.startswith(('y_', 'q_')):  # endurance : yt-dlp résolu HORS du verrou (les autres /tw/ ne sont plus bloquées)
+            try: yt_urls(login)
+            except Exception as e_: log('yt pre', login, e_)
         with lock:
             cur['last'] = time.time()
             # /start = changement de chaîne explicite ; index.m3u8 ne relance que la même chaîne (sinon l'ancien lecteur qui relit sa playlist ferait du ping-pong)

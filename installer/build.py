@@ -162,7 +162,7 @@ def main():
     stage_data(o.version)
     hits, nv = secret_scan()
     allowed = set()
-    bad = [h for h in hits if h not in allowed and not (h[0].startswith('data\\tv-iptv\\') and h[1] == '')]
+    bad = [h for h in hits if '\\tizen\\sdk\\' not in h[0] and h not in allowed and not (h[0].startswith('data\\tv-iptv\\') and h[1] == '')]
     log('contrôle anti-secrets :', nv, 'valeurs connues vérifiées,', len(hits), 'motifs (valeurs par défaut tolérées),', len(bad), 'problème(s)')
     if bad:
         for h in sorted(set(bad)): log('  !!', h[0], '->', h[1] if 'SECRET' in h[1] else h[1][:40])

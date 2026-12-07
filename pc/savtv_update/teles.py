@@ -19,7 +19,7 @@ def main(argv):
         print(json.dumps({'result': {}})); return 0
     if hasattr(installer, 'redeploy'):
         res = installer.redeploy(app=app)
-        print(json.dumps({'result': res}, ensure_ascii=False, default=str)); return 0
+        print(json.dumps({'result': res}, ensure_ascii=True, default=str)); return 0
     out = {}
     for key, tv in sorted(common.load_state().items()):
         name = tv.get('name') or tv.get('model') or tv.get('ip') or key
@@ -30,7 +30,7 @@ def main(argv):
             out[name] = 'ok' if (st == 'ok' or (isinstance(r, dict) and r.get('ok'))) else 'en_attente' if st == 'need_user' else 'erreur: %s' % (r.get('msg') if isinstance(r, dict) else r)
         except Exception as e:
             out[name] = 'en_attente' if isinstance(e, (OSError, TimeoutError)) else 'erreur: %s' % str(e)[:200]
-    print(json.dumps({'result': out}, ensure_ascii=False, default=str))
+    print(json.dumps({'result': out}, ensure_ascii=True, default=str))
     return 0
 
 

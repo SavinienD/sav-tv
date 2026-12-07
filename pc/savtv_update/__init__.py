@@ -459,7 +459,7 @@ def tv_hook_default(data):
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     r = subprocess.run([sys.executable, '-X', 'utf8', '-m', 'savtv_update.teles', '--data', data],
                        cwd=here, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=1800,
-                       creationflags=NOWIN, stdin=subprocess.DEVNULL, env=dict(os.environ, PYTHONPATH=here))
+                       creationflags=NOWIN, stdin=subprocess.DEVNULL, env=dict(os.environ, PYTHONPATH=here, PYTHONIOENCODING='utf-8'))
     last = (r.stdout.strip().splitlines() or [''])[-1]
     try: res = json.loads(last).get('result')
     except ValueError: res = None

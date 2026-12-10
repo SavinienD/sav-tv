@@ -6,6 +6,7 @@ même quand le navigateur Edge a été retiré), 2) Edge --app, 3) Chrome --app 
 import os, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path: sys.path.insert(0, HERE)   # Python embarqué (installeur, appli portable) : le dossier du script n'est pas dans sys.path
 LIB = os.path.join(HERE, 'lib')
 if os.path.isdir(LIB) and LIB not in sys.path: sys.path.insert(0, LIB)     # pywebview livré avec l'appli (appli portable)
 NOWIN = 0x08000000

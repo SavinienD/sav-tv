@@ -1,5 +1,9 @@
 # Journal des versions
 
+## 1.9.8
+
+- « Sav TV — Films & séries » se lance enfin sur un PC installé avec l'installeur : le Python embarqué ne trouvait pas les fichiers de l'appli.
+
 ## 1.9.7
 
 - Le raccourci « Sav TV — Films & séries » (catalogue, téléchargements) est toujours posé sur le Bureau, plus seulement dans le menu Démarrer.

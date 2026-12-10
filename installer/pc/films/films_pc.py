@@ -21,6 +21,7 @@ import unicodedata, urllib.error, urllib.parse, urllib.request, uuid
 
 sys.dont_write_bytecode = True          # n'écrit rien dans le dossier du relais en important jf.py
 HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path: sys.path.insert(0, HERE)   # Python embarqué (installeur, appli portable) : le dossier du script n'est pas dans sys.path
 VERSION = '1.0.0'
 
 

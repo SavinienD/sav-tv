@@ -219,13 +219,14 @@ def _qbt_queue_direct():
     return {'items': out}
 
 def _dl_root():
-    """Dossier des téléchargements sur le PC (/downloads dans Docker)."""
+    """Dossier des téléchargements sur le PC (/downloads dans Docker ; chemin Windows avec la chaîne installée par Sav TV)."""
     return os.path.normcase(os.path.realpath(_dl_keys().get('downloads_host') or os.path.join(os.path.expanduser('~'), 'sav-tv', 'downloads')))
 
 def _host_path(p):
     p = (p or '').replace('\\', '/')
-    if not p.startswith('/downloads/'): return None
-    hp = os.path.normcase(os.path.realpath(os.path.join(_dl_root(), *p[len('/downloads/'):].split('/'))))
+    if re.match(r'^[A-Za-z]:/', p): hp = os.path.normcase(os.path.realpath(p))          # qBittorrent Windows (chaîne native de Sav TV)
+    elif p.startswith('/downloads/'): hp = os.path.normcase(os.path.realpath(os.path.join(_dl_root(), *p[len('/downloads/'):].split('/'))))
+    else: return None
     return hp if hp.startswith(_dl_root() + os.sep) else None      # jamais hors du dossier des téléchargements
 
 def _disk_size(p):
@@ -411,7 +412,8 @@ def _dl_job(q):
 def dl_add2(q):
     k = _dl_keys()
     if not (k.get('radarr') if q.get('type') == 'movie' else k.get('sonarr')):
-        return {'ok': 0, 'err': "Les téléchargements ne sont pas installés sur ce PC : il faut Radarr, Sonarr, Prowlarr et qBittorrent (voir le mode d'emploi, section 6). Le catalogue et « Lire sur la télé » marchent quand même."}
+        return {'ok': 0, 'err': "Les téléchargements ne sont pas prêts sur ce PC : ouvrez Sav TV — Réglages, carte « Téléchargements », bouton « Réparer » "
+                                "(ou réinstallez Sav TV avec la case « Téléchargements » cochée). Le catalogue et « Lire sur la télé » marchent quand même."}
     if q.get('type') not in ('movie', 'serie') or not str(q.get('tmdb') or '').isdigit(): return {'ok': 0, 'err': 'titre inconnu'}
     if q.get('lang') not in ('vf', 'vo', 'any'): q['lang'] = 'any'
     if q.get('type') == 'serie' and q.get('scope') not in ('serie', 'saison', 'episode'): return {'ok': 0, 'err': 'choix inconnu'}

@@ -49,7 +49,10 @@ jobs:
           if ($LASTEXITCODE) { throw 'fichiers du sdk tizen differents des sources publiques' }
 
       - name: tests
-        run: python -m unittest discover -s pc -p "test_*.py" -v
+        run: |
+          python -m unittest discover -s pc -p "test_*.py" -v
+          if ($LASTEXITCODE) { throw 'tests pc' }
+          if (Test-Path installer\pc\test_dlchain.py) { python -m unittest discover -s installer/pc -p "test_dlchain.py" -v; if ($LASTEXITCODE) { throw 'tests dlchain' } }
 
       - name: tv packages
         run: |
@@ -81,6 +84,17 @@ jobs:
           $apk = Get-ChildItem "$env:LOCALAPPDATA\savtv-android-build\app\outputs\apk" -Recurse -Filter *.apk | Where-Object { $_.FullName -notmatch 'perso' -and $_.FullName -match 'release' } | Select-Object -First 1
           Copy-Item $apk.FullName "..\dist\SavTV-androidtv-$env:VERSION.apk"
 
+      # Radarr, Sonarr, Prowlarr, qBittorrent (versions épinglées dans installer/build.py, SHA-256 vérifié par build.py) : gardés entre deux runs
+      - name: installer cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            installer/cache/Radarr.*.zip
+            installer/cache/Sonarr.*.zip
+            installer/cache/Prowlarr.*.zip
+            installer/cache/qbittorrent_*_setup.exe
+          key: dl-${{ hashFiles('installer/build.py') }}
+
       - name: installer
         run: |
           if (-not (Test-Path installer\build.py)) { Write-Output "pas encore d'installeur"; exit 0 }
@@ -101,6 +115,7 @@ jobs:
           $env:SAVTV_BRANDING = (Resolve-Path branding).Path
           $env:SAVTV_SOURCES_NEUTRES = '1'
           $env:SAVTV_ISCC = $iscc
+          $env:SAVTV_7Z = 'C:\Program Files\7-Zip\7z.exe'   # déballe l'installeur officiel de qBittorrent
           python installer/build.py --version $env:VERSION
           if ($LASTEXITCODE) { throw "echec de l'installeur ($LASTEXITCODE)" }
           Copy-Item installer\dist\SavTV-Setup-$env:VERSION.exe dist\

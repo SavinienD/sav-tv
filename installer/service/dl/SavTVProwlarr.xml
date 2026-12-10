@@ -1,0 +1,18 @@
+<service>
+  <id>SavTVProwlarr</id>
+  <name>Sav TV - Prowlarr (sources)</name>
+  <description>Sources de téléchargement de Sav TV pour Radarr et Sonarr (Prowlarr, accessible seulement depuis ce PC).</description>
+  <executable>%BASE%\..\prowlarr\Prowlarr.Console.exe</executable>
+  <arguments>-nobrowser "-data=%ProgramData%\SavTV\dl\prowlarr"</arguments>
+  <workingdirectory>%ProgramData%\SavTV\dl</workingdirectory>
+  <startmode>Automatic</startmode>
+  <delayedAutoStart>true</delayedAutoStart>
+  <depend>Tcpip</depend>
+  <onfailure action="restart" delay="10 sec"/>
+  <onfailure action="restart" delay="30 sec"/>
+  <onfailure action="restart" delay="120 sec"/>
+  <resetfailure>1 hour</resetfailure>
+  <stoptimeout>30 sec</stoptimeout>
+  <logpath>%ProgramData%\SavTV\logs</logpath>
+  <log mode="roll-by-size"><sizeThreshold>2048</sizeThreshold><keepFiles>2</keepFiles></log>
+</service>

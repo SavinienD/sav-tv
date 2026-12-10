@@ -1,5 +1,6 @@
-r"""Construit l'installeur Windows Sav TV : python build.py [--version 1.0.0] [--no-compile] [--skip-runtime] [--test]
-Étapes : runtime (Python embarqué + paquets, lanceurs, deno) -> copie filtrée de tv-relais / tv-iptv / savtv_tvsetup (sans secrets ni caches perso)
+r"""Construit l'installeur Windows Sav TV : python build.py [--version 1.0.0] [--no-compile] [--skip-runtime] [--test] [--no-dl]
+Étapes : runtime (Python embarqué + paquets, lanceurs, deno) -> chaîne de téléchargement (Radarr, Sonarr, Prowlarr, qBittorrent : versions
+épinglées DL_PKGS, SHA-256 vérifié, cache/) -> copie filtrée de tv-relais / tv-iptv / savtv_tvsetup (sans secrets ni caches perso)
 -> logo neutre -> correctifs locaux (build.local.json, facultatif) -> contrôle anti-secrets -> ISCC (Inno Setup 6) -> dist/SavTV-Setup-<version>.exe.
 --test : variante sans droits admin (dossiers dans %LOCALAPPDATA%\SavTVTest, sans services ni pare-feu, compression rapide) pour tester install/désinstallation.
 Fichier local NON versionné build.local.json (facultatif) : {"patches": [[fichier, ancien, nouveau, marqueur]...], "allowed": [[chemin, motif]...],
@@ -8,7 +9,7 @@ import argparse, hashlib, json, os, re, shutil, subprocess, sys, time, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(HERE, 'cache'); STAGE = os.path.join(HERE, 'build', 'stage'); RT = os.path.join(STAGE, 'runtime'); DATA = os.path.join(STAGE, 'data')
-SEED = os.path.join(STAGE, 'seed'); DIST = os.path.join(HERE, 'dist'); BRAND = os.path.join(STAGE, 'brand')
+SEED = os.path.join(STAGE, 'seed'); DIST = os.path.join(HERE, 'dist'); BRAND = os.path.join(STAGE, 'brand'); DLSTAGE = os.path.join(STAGE, 'dl')
 SRC_RELAIS = os.environ.get('SAVTV_SRC_RELAIS', os.path.join(os.path.dirname(HERE), 'tv-relais'))
 SRC_APP = os.environ.get('SAVTV_SRC_APP', os.path.join(os.path.dirname(HERE), 'tv-iptv'))
 SRC_TVSETUP = os.environ.get('SAVTV_SRC_TVSETUP', os.path.join(os.path.dirname(HERE), 'savtv-tvsetup'))          # dossier qui contient savtv_tvsetup/, tools/adb/, build/*.apk
@@ -19,21 +20,41 @@ JELLYFIN_DIR = os.environ.get('SAVTV_JELLYFIN_DIR', os.path.join(CACHE, 'jellyfi
 DENO_EXE = os.environ.get('SAVTV_DENO_EXE', os.path.join(CACHE, 'deno.exe'))
 ISCC = os.environ.get('SAVTV_ISCC', os.path.join(os.environ.get('LOCALAPPDATA', ''), 'Programs', 'InnoSetup6', 'ISCC.exe'))
 PY_EMBED = 'python-3.12.10-embed-amd64.zip'
-RUNTIME_ID = 'R2'      # à changer quand le runtime change (Python, paquets, Jellyfin) : savtv_update relance alors l'installeur complet
+# à changer (fichier RUNTIME, copié en installer/RUNTIME dans le dépôt) quand le runtime change (Python, paquets, Jellyfin, chaîne de téléchargement) :
+# savtv_update relance alors l'installeur complet. R3 = Radarr, Sonarr, Prowlarr, qBittorrent.
+RUNTIME_ID = (open(os.path.join(HERE, 'RUNTIME')).read().strip() if os.path.isfile(os.path.join(HERE, 'RUNTIME')) else '') or 'R3'
 PACKAGES = ['yt-dlp[default]', 'yt-dlp-ejs', 'streamlink', 'pillow', 'websocket-client', 'requests',
             'cryptography', 'paramiko==3.5.1', 'pynacl', 'bcrypt',          # paramiko 3.5 : les vieilles LG n'acceptent que ssh-rsa
             'pywebview']                                                     # fenêtre native WebView2 (proxy_tools : roue construite dans cache/wheels)
+# ---- chaîne de téléchargement (case « Téléchargements » de l'installeur) : versions épinglées, SHA-256 vérifié, cache local
+DL_PKGS = [   # (dossier sous {app}\dl, fichier du cache, URL officielle, SHA-256)
+    ('radarr', 'Radarr.master.7.0.3.10918.windows-core-x64.zip',
+     'https://github.com/Radarr/Radarr/releases/download/v7.0.3.10918/Radarr.master.7.0.3.10918.windows-core-x64.zip',
+     'a43f1775e80da6c27fea11cd94d74fcb87a655c60f30878718900b912486b6af'),
+    ('sonarr', 'Sonarr.main.4.0.20.3014.win-x64.zip',
+     'https://github.com/Sonarr/Sonarr/releases/download/v4.0.20.3014/Sonarr.main.4.0.20.3014.win-x64.zip',
+     '40ffa15710d791e71ab787e152610602e4e0d9ce4c2316e3b618c3c3d265d2af'),
+    ('prowlarr', 'Prowlarr.master.3.1.0.5799.windows-core-x64.zip',
+     'https://github.com/Prowlarr/Prowlarr/releases/download/v3.1.0.5799/Prowlarr.master.3.1.0.5799.windows-core-x64.zip',
+     '576ae07fbd8858e3b7504dc0dc083f192dbe1b8f4fb69a1d98ff90d9db712904'),
+    ('qbittorrent', 'qbittorrent_5.3.1_x64_setup.exe',      # installeur NSIS officiel (qbittorrent.org -> SourceForge), déballé par 7-Zip
+     'https://downloads.sourceforge.net/project/qbittorrent/qbittorrent-win32/qbittorrent-5.3.1/qbittorrent_5.3.1_x64_setup.exe',
+     '836d0f415fdf195cb861a3bc88ac603d2bf4480f78a334d512ad0e458e7c8db5'),
+]
+DL_EXE = {'radarr': 'Radarr.Console.exe', 'sonarr': 'Sonarr.Console.exe', 'prowlarr': 'Prowlarr.Console.exe', 'qbittorrent': 'qbittorrent.exe'}
+DL_STAGE_REV = '-2'      # à changer quand stage_dl() change de tri (force le redéballage)
+DL_SERVICES = ('SavTVRadarr', 'SavTVSonarr', 'SavTVProwlarr', 'SavTVqBittorrent')
 
 # ---- relais : ce qui part chez les gens
 RELAIS_SKIP_DIRS = {'out', 'imgcache', '__pycache__', '_srch_tmp', 'logs', '.cache', 'tests'}
 RELAIS_SKIP_FILES = {'install_tv.py', 'tv_deploy.py', 'vol_watch.py', 'jf_ensure.py', 'perf_rotation.py', 'perf_ab_report.py'}          # outils propres au PC de Savinien
 RELAIS_SKIP_RE = re.compile(r'(_wait\d*\.py|_hooks\.py|\.log|\.ts|\.bak.*|\.tmp|\.txt|\.csv|\.env|\.pem|\.key)$', re.I)
 RELAIS_PRIVATE = {'jellyfin_key.json', 'a_voir.json', 'ytv_cache.json', 'yt_favs.json', 'vol_watch.json', 'tv_token.txt', 'tv_ip.txt', 'auto_return.txt',
-                  'installed_at.txt', 'home_cache.json', 'profil.json', 'jetons.json'}
+                  'installed_at.txt', 'home_cache.json', 'profil.json', 'jetons.json', 'dl_keys.json'}
 RELAIS_CODE_DATA = {'chaines_base.json', 'ytv_jsc.js'}                      # données livrées avec le code (écrasées à chaque mise à jour)
 RELAIS_SEED = {'chaines.json', 'epg.json', 'colors.json'}                  # caches publics : seulement à la 1re installation
 APP_SKIP_DIRS = {'android', 'tests', '__pycache__', 'node_modules', '.git', '.buildResult', '.sign'}
-APP_SKIP_RE = re.compile(r'(\.bak.*|\.tmp|\.wgt|\.py|\.md|signature\d*\.xml|author-signature\.xml|\.manifest\.tmp|\.log)$', re.I)
+APP_SKIP_RE = re.compile(r'(\.bak.*|\.avant_\w+|\.tmp|\.wgt|\.py|\.md|signature\d*\.xml|author-signature\.xml|\.manifest\.tmp|\.log)$', re.I)
 APP_SKIP_NAMES = {'logo_source.png'}                                       # source du logo perso
 TVSETUP_SKIP_DIRS = {'__pycache__', 'tests', 'build'}
 SECRET_OK = ('data\\pc\\tvdeploy\\savtv_tvsetup\\tizen\\sdk\\',)            # certificats PUBLICS du SDK Tizen (clé de la CA « developer » publiée par Samsung)
@@ -95,6 +116,66 @@ def stage_runtime():
         shutil.copy2(os.path.join(HERE, 'service', n + '.xml'), os.path.join(sv, n + '.xml'))
 
 
+def fetch_pinned(name, url, sha):
+    """Fichier du cache vérifié par SHA-256 ; téléchargé (4 essais) s'il manque ou ne correspond pas."""
+    import urllib.request
+    p = os.path.join(CACHE, name)
+    if os.path.isfile(p) and sha256(p) == sha: return p
+    os.makedirs(CACHE, exist_ok=True); part = p + '.part'
+    for i in range(4):
+        try:
+            rq = urllib.request.Request(url, headers={'User-Agent': 'savtv-build'})
+            with urllib.request.urlopen(rq, timeout=300) as r, open(part, 'wb') as f: shutil.copyfileobj(r, f, 1 << 20)
+            break
+        except Exception as e:
+            if i == 3: raise
+            log('nouvel essai', name, repr(e)[:120]); time.sleep(5 * (i + 1))
+    got = sha256(part)
+    if got != sha: os.remove(part); sys.exit('somme SHA-256 incorrecte pour %s : %s' % (name, got))
+    os.replace(part, p); log('téléchargé', name, '%.0f Mo' % (os.path.getsize(p) / 1e6))
+    return p
+
+
+def seven_zip():
+    for c in (os.environ.get('SAVTV_7Z'), shutil.which('7z'), shutil.which('7z.exe'),
+              os.path.join(os.environ.get('ProgramFiles', r'C:\Program Files'), '7-Zip', '7z.exe')):
+        if c and os.path.isfile(c): return c
+    sys.exit('7-Zip introuvable (SAVTV_7Z) : il déballe l\'installeur officiel de qBittorrent')
+
+
+def stage_dl():
+    r"""build\stage\dl -> {app}\dl : radarr\, sonarr\, prowlarr\, qbittorrent\ (fichiers officiels) + service\ (WinSW, un par service).
+    qBittorrent : on déballe son installeur officiel au lieu de le lancer chez les gens (aucun raccourci, association .torrent
+    ni entrée « Programmes » en double ; désinstallation = dossier supprimé)."""
+    for svc, name, url, sha in DL_PKGS:
+        src = fetch_pinned(name, url, sha)
+        dst = os.path.join(DLSTAGE, svc); mark = os.path.join(dst, '.savtv-src')
+        if os.path.isfile(mark) and open(mark).read().strip() == sha + DL_STAGE_REV and os.path.isfile(os.path.join(dst, DL_EXE[svc])): continue
+        shutil.rmtree(dst, ignore_errors=True); tmp = dst + '.tmp'; shutil.rmtree(tmp, ignore_errors=True); os.makedirs(tmp)
+        if name.endswith('.zip'): zipfile.ZipFile(src).extractall(tmp)
+        else:
+            subprocess.run([seven_zip(), 'x', '-y', '-bso0', '-bsp0', '-o' + tmp, src], check=True, stdin=subprocess.DEVNULL)
+            for junk in ('$PLUGINSDIR', '$TEMP', 'uninst.exe'):
+                j = os.path.join(tmp, junk)
+                if os.path.isdir(j): shutil.rmtree(j)
+                elif os.path.isfile(j): os.remove(j)
+        for dp, dn, fn in os.walk(tmp):                    # symboles de débogage (qbittorrent.pdb : 270 Mo)
+            for f in fn:
+                if f.lower().endswith('.pdb'): os.remove(os.path.join(dp, f))
+        for upd in ('Radarr.Update', 'Sonarr.Update', 'Prowlarr.Update'):   # mises à jour intégrées coupées (UpdateMechanism=External) : les versions suivent Sav TV
+            for dp, dn, fn in os.walk(tmp):
+                if upd in dn: shutil.rmtree(os.path.join(dp, upd)); dn.remove(upd)
+        top = os.listdir(tmp)
+        root = os.path.join(tmp, top[0]) if len(top) == 1 and os.path.isdir(os.path.join(tmp, top[0])) else tmp
+        if not os.path.isfile(os.path.join(root, DL_EXE[svc])): sys.exit('%s : %s absent de %s' % (svc, DL_EXE[svc], name))
+        shutil.move(root, dst); shutil.rmtree(tmp, ignore_errors=True)
+        open(mark, 'w').write(sha + DL_STAGE_REV + '\n'); log('dl', svc, name)
+    sv = os.path.join(DLSTAGE, 'service'); os.makedirs(sv, exist_ok=True)
+    for n in DL_SERVICES:
+        copy_if_changed(os.path.join(CACHE, 'WinSW.NET461.exe'), os.path.join(sv, n + '.exe'))
+        shutil.copy2(os.path.join(HERE, 'service', 'dl', n + '.xml'), os.path.join(sv, n + '.xml'))
+
+
 def stage_brand():
     r"""Logo NEUTRE partout (aucun visage dans ce qui est publié). Le logo perso n'arrive que par %ProgramData%\SavTV\branding_local\."""
     from PIL import Image
@@ -120,7 +201,7 @@ def stage_brand():
 def stage_data(version):
     for d in (DATA, SEED): shutil.rmtree(d, ignore_errors=True)
     # pc (service, page admin, extensions, mise à jour)
-    copytree_filtered(os.path.join(HERE, 'pc'), os.path.join(DATA, 'pc'), {'__pycache__', 'pkg'}, lambda rel, f: not f.endswith(('.pyc', '.tmp')))
+    copytree_filtered(os.path.join(HERE, 'pc'), os.path.join(DATA, 'pc'), {'__pycache__', 'pkg'}, lambda rel, f: not f.endswith(('.pyc', '.tmp')) and not f.startswith('test_'))
     open(os.path.join(DATA, 'pc', 'version.txt'), 'w').write(version + '\n')
     open(os.path.join(DATA, 'pc', 'runtime.txt'), 'w').write(RUNTIME_ID + '\n')
     if os.path.isfile(GUIDE_PDF): shutil.copy2(GUIDE_PDF, os.path.join(DATA, 'pc', 'admin', 'guide.pdf')); log('guide', os.path.basename(GUIDE_PDF), sha256(GUIDE_PDF)[:12])
@@ -179,7 +260,8 @@ def secret_values():
     vals = set()
     home = os.path.expanduser('~'); pd = os.path.join(os.environ.get('ProgramData', r'C:\ProgramData'), 'SavTV')
     for p in [os.path.join(SRC_RELAIS, 'jellyfin_key.json'), os.path.join(SRC_RELAIS, 'tv_token.txt'), os.path.join(pd, 'jellyfin_key.json'),
-              os.path.join(pd, 'accounts', 'jetons.json')]:
+              os.path.join(pd, 'accounts', 'jetons.json'), os.path.join(SRC_RELAIS, 'dl_keys.json'), os.path.join(pd, 'tv-relais', 'dl_keys.json'),
+              os.path.join(pd, 'dl', 'state.json')]:
         try:
             s = open(p, encoding='utf-8').read()
             vals |= set(re.findall(r'[A-Za-z0-9_\-]{20,}', s))
@@ -228,9 +310,10 @@ def secret_scan():
     return hits, len(vals)
 
 
-def compile_iss(version, test=False):
+def compile_iss(version, test=False, dl=True):
     os.makedirs(DIST, exist_ok=True)
     cmd = [ISCC, '/Q', '/DAppVer=' + version, '/DStage=' + STAGE, '/DJellyfin=' + JELLYFIN_DIR, '/DBrand=' + BRAND] + (['/DTestMode=1'] if test else []) + \
+          ([] if dl else ['/DNoDl=1']) + \
           ['/O' + DIST, os.path.join(HERE, 'installer', 'SavTV.iss')]
     log(' '.join(cmd)); t = time.time()
     subprocess.run(cmd, check=True, stdin=subprocess.DEVNULL)
@@ -242,8 +325,11 @@ def compile_iss(version, test=False):
 def main():
     a = argparse.ArgumentParser(); a.add_argument('--version', default=open(os.path.join(HERE, 'pc', 'version.txt')).read().strip())
     a.add_argument('--no-compile', action='store_true'); a.add_argument('--skip-runtime', action='store_true'); a.add_argument('--skip-stage', action='store_true')
-    a.add_argument('--test', action='store_true'); o = a.parse_args()
+    a.add_argument('--test', action='store_true'); a.add_argument('--no-dl', action='store_true', help='sans la chaîne de téléchargement')
+    o = a.parse_args()
     if not o.skip_runtime: stage_runtime()
+    dl = not o.no_dl and not o.test          # variante --test : sans droits admin, donc sans services
+    if dl and not o.skip_runtime: stage_dl()
     if not o.skip_stage:
         stage_data(o.version); stage_brand()
         hits, nv = secret_scan()
@@ -253,7 +339,7 @@ def main():
         if bad:
             for h in sorted(set(bad)): log('  !!', h[0], '->', h[1] if h[1].isupper() else h[1][:40])
             sys.exit('arrêt : secret ou donnée perso dans le paquet')
-    if not o.no_compile: compile_iss(o.version, o.test)
+    if not o.no_compile: compile_iss(o.version, o.test, dl)
 
 
 if __name__ == '__main__':

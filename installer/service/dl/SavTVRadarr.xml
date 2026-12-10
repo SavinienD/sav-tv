@@ -1,0 +1,18 @@
+<service>
+  <id>SavTVRadarr</id>
+  <name>Sav TV - Radarr (films)</name>
+  <description>Téléchargement des films pour Sav TV (Radarr, accessible seulement depuis ce PC).</description>
+  <executable>%BASE%\..\radarr\Radarr.Console.exe</executable>
+  <arguments>-nobrowser "-data=%ProgramData%\SavTV\dl\radarr"</arguments>
+  <workingdirectory>%ProgramData%\SavTV\dl</workingdirectory>
+  <startmode>Automatic</startmode>
+  <delayedAutoStart>true</delayedAutoStart>
+  <depend>Tcpip</depend>
+  <onfailure action="restart" delay="10 sec"/>
+  <onfailure action="restart" delay="30 sec"/>
+  <onfailure action="restart" delay="120 sec"/>
+  <resetfailure>1 hour</resetfailure>
+  <stoptimeout>30 sec</stoptimeout>
+  <logpath>%ProgramData%\SavTV\logs</logpath>
+  <log mode="roll-by-size"><sizeThreshold>2048</sizeThreshold><keepFiles>2</keepFiles></log>
+</service>

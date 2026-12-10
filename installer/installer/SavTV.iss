@@ -69,10 +69,17 @@ fr.Desktop=Créer un raccourci « Sav TV » sur le bureau
 fr.OpenNow=Ouvrir Sav TV maintenant
 fr.Services=Démarrage du serveur Sav TV…
 fr.Firewall=Ouverture du pare-feu pour la télé…
+fr.DlTask=Téléchargements (Radarr, Sonarr, qBittorrent)
+fr.DlGroup=Composants :
+fr.DlRun=Installation des téléchargements (Radarr, Sonarr, Prowlarr, qBittorrent)…
 
 #ifndef TestMode
 [Tasks]
 Name: "desktopicon"; Description: "{cm:Desktop}"; GroupDescription: "Raccourcis :"
+#ifndef NoDl
+; chaîne de téléchargement native (sans Docker), cochée par défaut ; configurée toute seule par le service (pc\dlchain.py, extension « dl »)
+Name: "dl"; Description: "{cm:DlTask}"; GroupDescription: "{cm:DlGroup}"
+#endif
 #endif
 
 [Dirs]
@@ -91,11 +98,25 @@ Type: files; Name: "{#DataDir}\tv-relais\*.py"
 Type: filesandordirs; Name: "{#DataDir}\tv-relais\__pycache__"
 Type: files; Name: "{#DataDir}\apk\*.apk"
 Type: filesandordirs; Name: "{app}\python\Lib\site-packages"
+#ifndef TestMode
+#ifndef NoDl
+; programmes de téléchargement : remplacés entièrement (leurs données restent dans {#DataDir}\dl)
+Type: filesandordirs; Name: "{app}\dl\radarr"; Tasks: dl
+Type: filesandordirs; Name: "{app}\dl\sonarr"; Tasks: dl
+Type: filesandordirs; Name: "{app}\dl\prowlarr"; Tasks: dl
+Type: filesandordirs; Name: "{app}\dl\qbittorrent"; Tasks: dl
+#endif
+#endif
 
 [Files]
 Source: "{#Stage}\runtime\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#Jellyfin}\*"; DestDir: "{app}\jellyfin"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#Stage}\data\*"; DestDir: "{#DataDir}"; Flags: ignoreversion recursesubdirs createallsubdirs
+#ifndef TestMode
+#ifndef NoDl
+Source: "{#Stage}\dl\*"; DestDir: "{app}\dl"; Tasks: dl; Flags: ignoreversion recursesubdirs createallsubdirs
+#endif
+#endif
 Source: "{#Stage}\seed\tv-relais\*"; DestDir: "{#DataDir}\tv-relais"; Flags: onlyifdoesntexist uninsneveruninstall
 Source: "..\service\network.xml"; DestDir: "{#DataDir}\jellyfin\data\config"; Flags: onlyifdoesntexist uninsneveruninstall
 
@@ -129,6 +150,10 @@ Filename: "{app}\service\SavTVJellyfin.exe"; Parameters: "install"; Flags: runhi
 Filename: "{app}\service\SavTV.exe"; Parameters: "install"; Flags: runhidden waituntilterminated
 Filename: "{sys}\sc.exe"; Parameters: "failure SavTV reset= 3600 actions= restart/5000/restart/15000/restart/60000"; Flags: runhidden waituntilterminated
 Filename: "{sys}\sc.exe"; Parameters: "failure SavTVJellyfin reset= 3600 actions= restart/10000/restart/30000/restart/120000"; Flags: runhidden waituntilterminated
+#ifndef NoDl
+; téléchargements : ports libres, config.xml / qBittorrent.ini, services SavTVRadarr, SavTVSonarr, SavTVProwlarr, SavTVqBittorrent (le service Sav TV finit la configuration par API)
+Filename: "{app}\python\python.exe"; Parameters: "-X utf8 ""{#DataDir}\pc\dlchain.py"" install --data ""{#DataDir}"" --home ""{app}"""; WorkingDir: "{#DataDir}\pc"; Tasks: dl; Flags: runhidden waituntilterminated; StatusMsg: "{cm:DlRun}"
+#endif
 Filename: "{app}\service\SavTVJellyfin.exe"; Parameters: "start"; Flags: runhidden waituntilterminated
 Filename: "{app}\service\SavTV.exe"; Parameters: "start"; Flags: runhidden waituntilterminated
 ; vérification quotidienne des mises à jour (tâche planifiée SYSTEM « SavTV-maj-auto », savtv_update)
@@ -148,12 +173,14 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM adb.exe"; Flags: runhidden w
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Sav TV - tele"""; Flags: runhidden waituntilterminated; RunOnceId: "FwTele"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Sav TV - decouverte"""; Flags: runhidden waituntilterminated; RunOnceId: "FwDisc"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Sav TV - adb"""; Flags: runhidden waituntilterminated; RunOnceId: "FwAdb"
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Sav TV - torrents"""; Flags: runhidden waituntilterminated; RunOnceId: "FwTorrents"
 #endif
 
 [UninstallDelete]
 Type: files; Name: "{app}\python\Lib\site-packages\savtv_pc.pth"
 Type: filesandordirs; Name: "{app}\python"
 Type: filesandordirs; Name: "{app}\service"
+Type: filesandordirs; Name: "{app}\dl"
 Type: dirifempty; Name: "{app}"
 
 [Code]
@@ -165,13 +192,51 @@ begin
     Exec(Exe, 'stop', '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;
 
+// services de la chaîne de téléchargement (WinSW dans <app>\dl\service)
+const DlServices = 'SavTVqBittorrent,SavTVSonarr,SavTVRadarr,SavTVProwlarr';
+
+procedure DlServicesDo(const Verbs: String);
+var L, V: TStringList; i, j, Code: Integer; Exe: String;
+begin
+  L := TStringList.Create; V := TStringList.Create;
+  try
+    L.CommaText := DlServices; V.CommaText := Verbs;
+    for i := 0 to L.Count - 1 do
+    begin
+      Exe := ExpandConstant('{app}\dl\service\') + L[i] + '.exe';
+      if FileExists(Exe) then
+        for j := 0 to V.Count - 1 do
+          Exec(Exe, V[j], '', SW_HIDE, ewWaitUntilTerminated, Code);
+    end;
+  finally
+    L.Free; V.Free;
+  end;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   { mise à jour : arrêter les services avant de remplacer les fichiers }
   StopService(ExpandConstant('{app}\service\SavTV.exe'));
   StopService(ExpandConstant('{app}\service\SavTVJellyfin.exe'));
+  DlServicesDo('stop');
   Result := '';
 end;
+
+#ifndef TestMode
+#ifndef NoDl
+procedure CurStepChanged(CurStep: TSetupStep);
+var Code: Integer;
+begin
+  { case « Téléchargements » décochée sur un PC qui l'avait : services retirés, programmes supprimés (les données restent) }
+  if (CurStep = ssPostInstall) and not WizardIsTaskSelected('dl') and FileExists(ExpandConstant('{app}\dl\service\SavTVRadarr.exe')) then
+  begin
+    DlServicesDo('stop,uninstall');
+    Exec(ExpandConstant('{sys}\netsh.exe'), 'advfirewall firewall delete rule name="Sav TV - torrents"', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    DelTree(ExpandConstant('{app}\dl'), True, True, True);
+  end;
+end;
+#endif
+#endif
 
 { Désinstallation sans garder les réglages : tout est supprimé SAUF tvsetup\ (certificats des télés Samsung :
   sans eux, réinstaller Sav TV sur la télé oblige à la désinstaller d'abord). Les vidéos ne sont jamais touchées. }
@@ -198,6 +263,9 @@ end;
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var Keep: Boolean;
 begin
+  { avant la suppression des fichiers : services de téléchargement arrêtés et retirés (s'ils existent) }
+  if CurUninstallStep = usUninstall then
+    DlServicesDo('stop,uninstall');
   if CurUninstallStep = usPostUninstall then
   begin
     Keep := False;

@@ -1,5 +1,11 @@
 # Journal des versions
 
+## 1.9.11
+
+- L'installeur pose et configure toute la chaîne de téléchargement d'un coup, sans Docker : Radarr (films), Sonarr (séries), Prowlarr (sites de torrents) et qBittorrent, en services Windows sur le PC (case « Téléchargements », cochée par défaut).
+- Configuration automatique : reliés entre eux, rangés dans les bibliothèques Films et Séries de Jellyfin, profil 1080p, 5 sources minimum ; le bouton « Télécharger » de l'appli marche dès l'installation (3 à 8 minutes de préparation au premier démarrage).
+- Réglages du serveur : carte « Téléchargements » (état et bouton « Réparer »).
+
 ## 1.9.10
 
 - Sur un PC sans Radarr ni Sonarr, « Télécharger » explique que les téléchargements ne sont pas installés sur ce PC (au lieu de « introuvable dans Sonarr »).

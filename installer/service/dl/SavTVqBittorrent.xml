@@ -1,0 +1,21 @@
+<service>
+  <id>SavTVqBittorrent</id>
+  <name>Sav TV - qBittorrent</name>
+  <description>Client de téléchargement de Sav TV (qBittorrent sans fenêtre, interface web sur 127.0.0.1 seulement).</description>
+  <executable>%BASE%\..\qbittorrent\qbittorrent.exe</executable>
+  <arguments>"--profile=%ProgramData%\SavTV\dl\qbittorrent"</arguments>
+  <workingdirectory>%ProgramData%\SavTV\dl</workingdirectory>
+  <startmode>Automatic</startmode>
+  <delayedAutoStart>true</delayedAutoStart>
+  <depend>Tcpip</depend>
+  <onfailure action="restart" delay="10 sec"/>
+  <onfailure action="restart" delay="30 sec"/>
+  <onfailure action="restart" delay="120 sec"/>
+  <resetfailure>1 hour</resetfailure>
+  <!-- arrêt propre (reprise des torrents) : demande de fermeture par l'API web, puis attente -->
+  <stopexecutable>%BASE%\..\..\python\python.exe</stopexecutable>
+  <stoparguments>-X utf8 "%ProgramData%\SavTV\pc\dlchain.py" stop-qbt --data "%ProgramData%\SavTV"</stoparguments>
+  <stoptimeout>45 sec</stoptimeout>
+  <logpath>%ProgramData%\SavTV\logs</logpath>
+  <log mode="roll-by-size"><sizeThreshold>2048</sizeThreshold><keepFiles>2</keepFiles></log>
+</service>

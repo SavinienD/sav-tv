@@ -77,7 +77,10 @@ def stage_runtime():
         os.makedirs(py, exist_ok=True); zipfile.ZipFile(os.path.join(CACHE, PY_EMBED)).extractall(py)
         open(os.path.join(py, 'python312._pth'), 'w').write('python312.zip\n.\nLib\\site-packages\nimport site\n')
         subprocess.run([os.path.join(py, 'python.exe'), os.path.join(CACHE, 'get-pip.py'), '--no-warn-script-location'], check=True, stdin=subprocess.DEVNULL)
-    subprocess.run([os.path.join(py, 'python.exe'), '-m', 'pip', 'install', '-q', '--disable-pip-version-check', '--no-warn-script-location',
+    # Python embarqué (._pth) : l'isolation de construction de pip ne voit pas ses propres outils ; proxy_tools (pywebview) n'existe qu'en sources
+    subprocess.run([os.path.join(py, 'python.exe'), '-m', 'pip', 'install', '-q', '--disable-pip-version-check', '--no-warn-script-location', 'setuptools', 'wheel'],
+                   check=True, stdin=subprocess.DEVNULL)
+    subprocess.run([os.path.join(py, 'python.exe'), '-m', 'pip', 'install', '-q', '--disable-pip-version-check', '--no-warn-script-location', '--no-build-isolation',
                     '--find-links', os.path.join(CACHE, 'wheels')] + PACKAGES,
                    check=True, stdin=subprocess.DEVNULL)
     shutil.rmtree(os.path.join(py, 'Scripts'), ignore_errors=True)   # lanceurs pip liés au chemin de construction : on passe par python -m / bin\

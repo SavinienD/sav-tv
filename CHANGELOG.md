@@ -1,5 +1,9 @@
 # Journal des versions
 
+## 1.9.3
+
+- Le logo de Sav TV redevient la photo de Savinien et Oriane, sur les télés, l'installeur et la page du PC.
+
 ## 1.9.2
 
 - Guide des programmes, télécommande sur le téléphone, replay, et corrections YouTube.

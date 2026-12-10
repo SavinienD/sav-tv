@@ -1,10 +1,10 @@
-"""Logo neutre de Sav TV (écran + « Sav TV », aucun visage) décliné partout dans le dépôt.
+"""Logo de Sav TV (photo de Savinien et Oriane, branding/logo_couple.png) décliné partout dans le dépôt.
+Sans logo_couple.png, le logo neutre (écran + « Sav TV ») est utilisé.
 
 python tools/brand.py            -> régénère toutes les icônes à partir de branding/logo_neutre.png et branding/banniere_neutre.png
 python tools/brand.py --check    -> échoue si une image du dépôt n'est pas dans branding/images.json (liste des images vérifiées)
 python tools/brand.py --approve <fichier>...   -> ajoute des images vérifiées à l'œil (décors, logos de chaînes...)
 
-Le logo du couple n'entre jamais dans le dépôt : il reste dans branding_local/ (non versionné) chez Savinien.
 """
 import hashlib, json, os, sys
 
@@ -25,9 +25,10 @@ def sha(p):
 
 def generate():
     from PIL import Image
-    icon = Image.open(os.path.join(BR, 'logo_neutre.png')).convert('RGB')
-    picto = Image.open(os.path.join(BR, 'picto_neutre.png')).convert('RGB')
-    banner = Image.open(os.path.join(BR, 'banniere_neutre.png')).convert('RGB')
+    couple = os.path.isfile(os.path.join(BR, 'logo_couple.png'))
+    icon = Image.open(os.path.join(BR, 'logo_couple.png' if couple else 'logo_neutre.png')).convert('RGB')
+    picto = icon if couple else Image.open(os.path.join(BR, 'picto_neutre.png')).convert('RGB')
+    banner = Image.open(os.path.join(BR, 'banniere_couple.png' if couple else 'banniere_neutre.png')).convert('RGB')
     out = []
 
     def save(img, rel, **kw):
@@ -85,7 +86,8 @@ def main(a):
         for r in a[1:]: d[r.replace('\\', '/')] = sha(os.path.join(REPO, r))
         store(d); return
     for r in generate(): d[r] = sha(os.path.join(REPO, r))
-    for r in ('branding/logo_neutre.png', 'branding/picto_neutre.png', 'branding/banniere_neutre.png'): d[r] = sha(os.path.join(REPO, r))
+    for r in ('branding/logo_neutre.png', 'branding/picto_neutre.png', 'branding/banniere_neutre.png', 'branding/logo_couple.png', 'branding/banniere_couple.png'):
+        if os.path.isfile(os.path.join(REPO, r)): d[r] = sha(os.path.join(REPO, r))
     present = set(all_images()); store({k: v for k, v in d.items() if k in present})
 
 

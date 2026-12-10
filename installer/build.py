@@ -89,11 +89,12 @@ def stage_runtime():
 
 
 def stage_brand():
-    r"""Logo NEUTRE partout (aucun visage dans ce qui est publié). Le logo perso n'arrive que par %ProgramData%\SavTV\branding_local\."""
+    r"""Logo de Sav TV partout : branding/logo_couple.png (Savinien et Oriane), sinon le logo neutre."""
     from PIL import Image
     shutil.rmtree(BRAND, ignore_errors=True); os.makedirs(BRAND)
-    icon = Image.open(os.path.join(SRC_BRANDING, 'logo_neutre.png')).convert('RGB')
-    picto = Image.open(os.path.join(SRC_BRANDING, 'picto_neutre.png')).convert('RGB')
+    couple = os.path.isfile(os.path.join(SRC_BRANDING, 'logo_couple.png'))
+    icon = Image.open(os.path.join(SRC_BRANDING, 'logo_couple.png' if couple else 'logo_neutre.png')).convert('RGB')
+    picto = icon if couple else Image.open(os.path.join(SRC_BRANDING, 'picto_neutre.png')).convert('RGB')
     sq = lambda n, src=icon: src.resize((n, n), Image.LANCZOS)
     sizes = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
     sq(256, picto).save(os.path.join(BRAND, 'savtv.ico'), sizes=sizes)
@@ -188,8 +189,9 @@ def secret_values():
 
 
 def perso_images():
-    """Empreintes des images perso (logo du couple) : aucune ne doit être dans le paquet."""
+    """Empreintes des images perso : aucune ne doit être dans le paquet (sauf si le logo du couple est le logo officiel)."""
     out = set()
+    if os.path.isfile(os.path.join(SRC_BRANDING, 'logo_couple.png')): return out
     for p in (() if os.environ.get('SAVTV_SOURCES_NEUTRES') else (os.path.join(SRC_APP, 'icon.png'), os.path.join(SRC_APP, 'assets', 'logo_source.png'), os.path.join(SRC_APP, 'assets', 'splash_logo.jpg'))):   # CI : sources déjà neutres
         if os.path.isfile(p): out.add(sha256(p))
     bl = os.path.join(HERE, 'branding_local')

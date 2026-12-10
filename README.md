@@ -1,6 +1,6 @@
 # Sav TV
 
-![Sav TV](branding/banniere_neutre.png)
+![Sav TV](branding/banniere_couple.png)
 
 Sav TV, c'est la télé de la maison sur un seul écran : les chaînes gratuites avec le guide des programmes, YouTube, Twitch, la musique, des films et séries gratuits, et **vos propres vidéos** (films et séries rangés sur le PC).
 
@@ -51,7 +51,7 @@ Le bouton **« Mettre à jour »** (carte « Mises à jour » de la page du PC) 
 
 ## Logo personnel
 
-Le logo de ce dépôt est neutre. Pour un logo perso, posez les fichiers dans `C:\ProgramData\SavTV\branding_local\` (même arborescence, par exemple `tv-iptv\icon.png`) : ils sont recopiés après chaque mise à jour.
+Le logo de Sav TV est la photo de Savinien et Oriane (`branding/logo_couple.png`, décliné par `python tools/brand.py`). Pour un autre logo chez vous, posez les fichiers dans `C:\ProgramData\SavTV\branding_local\` (même arborescence, par exemple `tv-iptv\icon.png`) : ils sont recopiés après chaque mise à jour.
 
 ## Pour les développeurs
 

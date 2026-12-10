@@ -1,5 +1,9 @@
 # Journal des versions
 
+## 1.9.9
+
+- Une seule appli : le raccourci « Sav TV » (Bureau et menu Démarrer) ouvre directement films, séries, téléchargements et télé. Les réglages du serveur sont dans sa roue dentée (« Ouvrir les réglages du serveur ») et dans le menu Démarrer (« Sav TV — Réglages »). L'ancien raccourci « Sav TV — Films & séries » est retiré.
+
 ## 1.9.8
 
 - « Sav TV — Films & séries » se lance enfin sur un PC installé avec l'installeur : le Python embarqué ne trouvait pas les fichiers de l'appli.

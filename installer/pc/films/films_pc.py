@@ -1142,6 +1142,14 @@ class H(http.server.BaseHTTPRequestHandler):
         if c == ['dl', 'notes']:
             sn = int(a('since', '0') or 0) if a('since', '0').isdigit() else 0
             return self.js({'seq': DLN['seq'], 'L': [x for x in DLN['L'] if x['k'] > sn]})
+        if c == ['admin']:   # réglages du serveur Sav TV (télés, vidéos, comptes, mises à jour) : fenêtre du PC si présente, sinon navigateur
+            w = os.path.join(os.environ['SAVTV_DATA'], 'pc', 'savtv_window.py')
+            if os.path.isfile(w):
+                py = sys.executable; pw = os.path.join(os.path.dirname(py), 'pythonw.exe')
+                subprocess.Popen([pw if os.path.isfile(pw) else py, w], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000)
+            else:
+                import webbrowser; webbrowser.open(RELAIS + '/admin')
+            return self.js({'ok': 1})
         if c == ['etat']:
             lib = movie_lib()
             return self.js({'v': VERSION, 'cle': bool(CAT.tmdb_key()), 'jf': {'ok': bool(lib), 'err': JB['err'], 'n': len(CAT.B['jf'].get('L') or []),

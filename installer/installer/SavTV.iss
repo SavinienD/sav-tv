@@ -81,6 +81,9 @@ Name: "{#DataDir}\logs"
 Name: "{#DataDir}\jellyfin\data\config"
 
 [InstallDelete]
+; anciens raccourcis (1.9.4 à 1.9.8) : une seule appli « Sav TV » désormais
+Type: files; Name: "{autodesktop}\Sav TV — Films & séries.lnk"
+Type: files; Name: "{autoprograms}\Sav TV — Films & séries.lnk"
 ; le code se remplace entièrement à chaque version (les données, réglages, comptes et certificats des télés restent)
 Type: filesandordirs; Name: "{#DataDir}\tv-iptv"
 Type: filesandordirs; Name: "{#DataDir}\pc"
@@ -98,16 +101,15 @@ Source: "..\service\network.xml"; DestDir: "{#DataDir}\jellyfin\data\config"; Fl
 
 [Icons]
 #ifdef TestMode
-Name: "{autoprograms}\Sav TV — Films & séries (test)"; Filename: "{app}\python\pythonw.exe"; Parameters: """{#DataDir}\pc\films\films_pc.py"""; WorkingDir: "{#DataDir}\pc\films"; IconFilename: "{#DataDir}\pc\films\savtv_films.ico"
-Name: "{autoprograms}\Sav TV (test)"; Filename: "{app}\python\pythonw.exe"; Parameters: """{#DataDir}\pc\savtv_window.py"""; WorkingDir: "{app}"; IconFilename: "{app}\savtv.ico"
+Name: "{autoprograms}\Sav TV (test)"; Filename: "{app}\python\pythonw.exe"; Parameters: """{#DataDir}\pc\films\films_pc.py"""; WorkingDir: "{#DataDir}\pc\films"; IconFilename: "{app}\savtv.ico"
+Name: "{autoprograms}\Sav TV — Réglages (test)"; Filename: "{app}\python\pythonw.exe"; Parameters: """{#DataDir}\pc\savtv_window.py"""; WorkingDir: "{app}"; IconFilename: "{app}\savtv.ico"
 #else
-Name: "{autoprograms}\Sav TV"; Filename: "{app}\python\pythonw.exe"; Parameters: """{#DataDir}\pc\savtv_window.py"""; WorkingDir: "{app}"; IconFilename: "{app}\savtv.ico"; Comment: "Réglages de Sav TV (vidéos, télés, comptes)"
-Name: "{autoprograms}\Sav TV — Films & séries"; Filename: "{app}\python\pythonw.exe"; Parameters: """{#DataDir}\pc\films\films_pc.py"""; WorkingDir: "{#DataDir}\pc\films"; IconFilename: "{#DataDir}\pc\films\savtv_films.ico"; Comment: "Choisir des films et séries et les mettre sur la télé"
-Name: "{autodesktop}\Sav TV — Films & séries"; Filename: "{app}\python\pythonw.exe"; Parameters: """{#DataDir}\pc\films\films_pc.py"""; WorkingDir: "{#DataDir}\pc\films"; IconFilename: "{#DataDir}\pc\films\savtv_films.ico"; Comment: "Choisir des films et séries et les mettre sur la télé"
+; une seule appli : « Sav TV » = films, séries, téléchargements et télé ; les réglages du serveur sont dans sa roue dentée (et ici, dans le menu Démarrer)
+Name: "{autoprograms}\Sav TV"; Filename: "{app}\python\pythonw.exe"; Parameters: """{#DataDir}\pc\films\films_pc.py"""; WorkingDir: "{#DataDir}\pc\films"; IconFilename: "{app}\savtv.ico"; Comment: "Films, séries, téléchargements et télé"
+Name: "{autodesktop}\Sav TV"; Filename: "{app}\python\pythonw.exe"; Parameters: """{#DataDir}\pc\films\films_pc.py"""; WorkingDir: "{#DataDir}\pc\films"; IconFilename: "{app}\savtv.ico"; Comment: "Films, séries, téléchargements et télé"
+Name: "{autoprograms}\Sav TV — Réglages"; Filename: "{app}\python\pythonw.exe"; Parameters: """{#DataDir}\pc\savtv_window.py"""; WorkingDir: "{app}"; IconFilename: "{app}\savtv.ico"; Comment: "Réglages du serveur Sav TV (vidéos, télés, comptes, mises à jour)"
 Name: "{autoprograms}\Guide Sav TV (à imprimer)"; Filename: "{#DataDir}\pc\admin\guide.pdf"; Comment: "Le guide en une page de la télécommande Sav TV"
-Name: "{autodesktop}\Sav TV"; Filename: "{app}\python\pythonw.exe"; Parameters: """{#DataDir}\pc\savtv_window.py"""; WorkingDir: "{app}"; IconFilename: "{app}\savtv.ico"; Comment: "Réglages de Sav TV (vidéos, télés, comptes)"; Tasks: desktopicon
 #endif
-
 [Run]
 ; Python embarqué : le dossier pc\ (savtv_update, extensions) est importable partout (python -m savtv_update)
 Filename: "{cmd}"; Parameters: "/d /c echo {#DataDir}\pc> ""{app}\python\Lib\site-packages\savtv_pc.pth"""; Flags: runhidden waituntilterminated

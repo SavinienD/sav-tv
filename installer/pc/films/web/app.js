@@ -645,6 +645,7 @@ $('#add-btn').onclick = () => {
 async function drawSettings() {
  const m = $('#main'), e = S.etat || {};
  m.innerHTML = `<div class="page"><div class="ph1"><h1>Réglages</h1></div><div class="set">
+  <div class="box"><h3>Serveur Sav TV</h3><p>Installer Sav TV sur une télé, dossiers de vidéos, comptes Twitch et YouTube, mises à jour, diagnostic.</p><div class="libline"><span style="flex:1"></span><button class="btn" id="st-admin">${ic('ext')}Ouvrir les réglages du serveur</button></div></div>
   <div class="box"><h3>Télé</h3><p>Pour lancer un film sur la télé depuis ce PC.</p><div class="libline"><div id="st-tv" class="note" style="flex:1"></div><button class="btn" id="st-pair">${ic('tv')}Gérer</button></div></div>
   <div class="box"><h3>Abonnements du foyer</h3><p>Coche ceux que vous avez : les fiches les mettent en avant (« Inclus dans ton abonnement »), sur ce PC et sur la télé.</p><div class="abos" id="st-abos"><div class="note">Chargement…</div></div></div>
   <div class="box"><h3>Vidéothèque</h3><p>Les films ajoutés ou téléchargés sont copiés ici, puis Jellyfin les montre à la télé.</p><div id="st-lib" class="note"></div></div>
@@ -652,6 +653,7 @@ async function drawSettings() {
  const t = e.tv || {};
  $('#st-tv').innerHTML = t.paired ? (t.ecoute ? '<b style="color:#7cf0b0">Associée · la télé écoute.</b>' : '<b>Associée</b> · la télé est éteinte ou Sav TV est fermé.') : '<b>Pas encore associée.</b> Il faut le code à 4 chiffres affiché par la télé.';
  $('#st-pair').onclick = pairModal;
+ $('#st-admin').onclick = async () => { const r = await api('api/admin'); toast(r.ok ? 'Réglages du serveur ouverts' : esc(r.err || 'Impossible'), r.ok ? 'ok' : 'err'); };
  const j = e.jf || {}, l = j.lib;
  $('#st-lib').innerHTML = l ? `<b>${esc(l.n)}</b> · ${esc(l.path)} ${l.ok ? `· ${size(l.free)} libres` : '<span class="err">· dossier introuvable</span>'} · ${j.n} titres dans Jellyfin` : `<span class="err">${esc(j.err || 'Jellyfin introuvable')}</span>`;
  const r = await api('cat/abos.json'); if (S.page !== 'reglages') return;

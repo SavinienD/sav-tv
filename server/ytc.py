@@ -21,7 +21,7 @@ import hashlib, json, os, random, re, string, threading, time, urllib.error, url
 import ytv as Y
 
 CLIENT_ID = '861556708454-d6dlm3lh05idd8npek18k6be8ba3oc68.apps.googleusercontent.com'  # appli YouTube TV (publique, embarquée dans l'appli)
-CLIENT_SECRET = 'SboVhoG9s0rNafixCSGGKXAT'
+CLIENT_SECRET = 'SboVhoG9s0rNafixCSGGKXAT'   # gitleaks:allow  secret public de l'appli YouTube TV (le même chez SmartTube / yt-dlp), pas un secret du foyer
 SCOPE = 'http://gdata.youtube.com https://www.googleapis.com/auth/youtube'
 OAUTH = 'https://oauth2.googleapis.com/'
 def _ddir(): return os.environ.get('SAVTV_DATA') or Y.ROOT

@@ -1,0 +1,2 @@
+# client OAuth public de l'appli YouTube TV (server/ytc.py), voir le commentaire gitleaks:allow
+b6a845dccf0ce62733b83b6b4aa300bb87195278:server/ytc.py:generic-api-key:24

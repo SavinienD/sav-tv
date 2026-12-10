@@ -46,11 +46,15 @@ ANIME_STD = [5070]
 PROFILE = 'HD-1080p'
 QBT_USER = 'savtv'
 NAMES = {'client': 'Sav TV qBittorrent', 'jellyfin': 'Sav TV Jellyfin', 'scan': 'Sav TV Jellyfin (scan)'}
-LOCK = threading.Lock()
+LOCK = threading.RLock()   # réentrant : _qbt_reset() est appelé pendant configure()
 
 
 class ApiError(Exception):
     def __init__(self, code, msg): super().__init__('%s %s' % (code, msg)); self.code = code; self.msg = msg
+
+
+class AuthError(ApiError):
+    """qBittorrent refuse la connexion (mot de passe) ou a banni 127.0.0.1."""
 
 
 _OPEN = urllib.request.build_opener(urllib.request.ProxyHandler({}))      # jamais de proxy système pour 127.0.0.1
@@ -114,6 +118,17 @@ def ini_set(path, values):
     tmp = path + '.tmp'
     with open(tmp, 'w', encoding='utf-8', newline='\r\n') as f: f.write('\n'.join(lines) + '\n')
     os.replace(tmp, path)
+
+
+def ini_ok(path, password):
+    """qBittorrent.ini déjà conforme : accès local sans mot de passe ET hachage du mot de passe de l'état (toutes les copies)."""
+    try: s = open(path, encoding='utf-8').read()
+    except OSError: return False
+    hs = re.findall(r'Password_PBKDF2="?@ByteArray\(([^:]+):([^)]+)\)', s)
+    if not hs or re.search(r'(?mi)^(?:WebUI\\)?LocalHostAuth=true', s): return False
+    try:
+        return all(hashlib.pbkdf2_hmac('sha512', password.encode(), base64.b64decode(a), 100000, 64) == base64.b64decode(b) for a, b in hs)
+    except ValueError: return False
 
 
 def xml_set(path, values):
@@ -256,7 +271,7 @@ def stop_qbt(ch, wait=35):
     st = ch.state(); port = (st.get('ports') or {}).get('qbittorrent')
     if not port: return
     pid = _pid_on_port(port)
-    try: ch.qbt('app/shutdown', {}); ch.log('qbittorrent : arrêt demandé')
+    try: ch.qbt('app/shutdown', {}, _reset=False); ch.log('qbittorrent : arrêt demandé')   # jamais de réinitialisation ici (appelé par l'arrêt du service)
     except Exception as e: ch.log('qbittorrent : arrêt par API impossible', repr(e)[:150])
     t0 = time.time()
     while time.time() - t0 < wait and port_open(port): time.sleep(0.5)
@@ -292,8 +307,16 @@ class Chain:
     def installed(self): return all(os.path.isfile(os.path.join(self.bin, *APPS[a]['exe'])) for a in APPS)
 
     def state(self):
-        try: return json.load(open(self.statef, encoding='utf-8'))
-        except Exception: return {}
+        """{} seulement si le fichier n'existe pas. Illisible (remplacé pendant la lecture, droits) : nouvel essai puis erreur, jamais {} :
+        un état vide fait croire à une chaîne neuve -> install() -> NOUVEAU mot de passe écrit dans qBittorrent.ini pendant que qBittorrent
+        tourne avec l'ancien -> connexions refusées -> 127.0.0.1 banni (vu sur un PC réel, 1.9.11)."""
+        for i in range(10):
+            try:
+                with open(self.statef, encoding='utf-8') as f: return json.load(f)
+            except FileNotFoundError: return {}
+            except (OSError, ValueError) as e:
+                if i == 9: raise RuntimeError('état illisible (%s) : %s' % (self.statef, e))
+                time.sleep(0.3)
 
     def save(self, st):
         os.makedirs(self.dl, exist_ok=True); tmp = self.statef + '.tmp'
@@ -314,19 +337,48 @@ class Chain:
         return call('http://127.0.0.1:%d/api/%s/%s' % (st['ports'][app], APPS[app]['api'], path), body, method,
                     {'X-Api-Key': st['keys'][app]}, timeout)
 
-    def qbt(self, path, data=None, timeout=20):
-        st = self.state(); base = 'http://127.0.0.1:%d/api/v2/' % st['ports']['qbittorrent']
+    def qbt(self, path, data=None, timeout=20, _reset=True):
+        """API qBittorrent. Accès local sans connexion (LocalHostAuth=false) ; sinon connexion avec le mot de passe de l'état.
+        Connexion refusée (mot de passe différent, 401) ou 127.0.0.1 banni (403) : qBittorrent est arrêté, son ini réécrit et relancé
+        (_qbt_reset), une seule fois ; jamais depuis l'état de la page ni l'arrêt du service (_reset=False)."""
+        try: return self._qbt_call(path, data, timeout)
+        except AuthError as e:
+            if not _reset: raise
+            return self._qbt_reset(path, data, timeout, e)
+
+    def _qbt_call(self, path, data, timeout):
+        st = self.state(); base = 'http://127.0.0.1:%d/api/v2/' % st['ports']['qbittorrent']; ref = {'Referer': base[:-8]}
+        if not self._qop:
+            try: return call(base + path, data, opener=_OPEN, form=True, timeout=timeout, headers=ref)
+            except ApiError as e:
+                if e.code not in (401, 403): raise
         for k in range(2):
             if not self._qop or k:
                 op = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPCookieProcessor(cookiejar.CookieJar()))
-                r = call(base + 'auth/login', {'username': st['qbt']['user'], 'password': st['qbt']['pass']}, opener=op, form=True, timeout=10,
-                         headers={'Referer': base[:-8]})
-                if str(r).strip().startswith('Fails'): raise ApiError(403, 'connexion qBittorrent refusée')   # 4.x : « Ok. », 5.x : 204 sans corps
+                try: r = call(base + 'auth/login', {'username': st['qbt']['user'], 'password': st['qbt']['pass']}, opener=op, form=True, timeout=10, headers=ref)
+                except ApiError as e:
+                    if e.code in (401, 403): raise AuthError(e.code, e.msg) from None    # 5.x : 401 mot de passe faux, 403 « adresse IP bannie »
+                    raise
+                if str(r).strip().startswith('Fails'): raise AuthError(401, 'connexion qBittorrent refusée')   # 4.x : « Ok. » / « Fails. » ; 5.x : 204
                 self._qop = op
-            try: return call(base + path, data, opener=self._qop, form=True, timeout=timeout, headers={'Referer': base[:-8]})
+            try: return call(base + path, data, opener=self._qop, form=True, timeout=timeout, headers=ref)
             except ApiError as e:
                 if e.code == 403 and not k: continue
                 raise
+
+    def _qbt_reset(self, path, data, timeout, why=None):
+        """Mot de passe différent ou 127.0.0.1 banni : arrêt de qBittorrent (le bannissement est en mémoire), qBittorrent.ini réécrit
+        (accès local sans mot de passe, mot de passe de l'état), relance, nouvel essai pendant 2 min."""
+        self.log('qbittorrent : connexion refusée (%s) -> réinitialisation de la WebUI' % str(why)[:80]); self.step('qBittorrent : réinitialisation')
+        with LOCK:
+            self.svc.stop('qbittorrent')
+            self.prepare(); self.svc.ensure('qbittorrent')
+        self._qop = None; t0 = time.time()
+        while True:
+            try: return self.qbt(path, data, timeout, _reset=False)
+            except Exception:
+                if time.time() - t0 > 120: raise
+                time.sleep(2)
 
     def wait_ready(self, app, timeout=240):
         t0 = time.time(); last = None
@@ -370,8 +422,11 @@ class Chain:
         q.setdefault('user', QBT_USER)
         if not q.get('pass'): q['pass'] = secrets.token_urlsafe(18)
         ini = os.path.join(self.dl, 'qbittorrent', 'qBittorrent', 'config', 'qBittorrent.ini')
-        web = {'Enabled': 'true', 'Address': '127.0.0.1', 'Port': st['ports']['qbittorrent'], 'Username': q['user'], 'LocalHostAuth': 'true',
-               'UseUPnP': 'false', 'Password_PBKDF2': '"%s"' % pbkdf2(q['pass'])}
+        if os.path.isfile(ini) and not ini_ok(ini, q['pass']) and self.svc.running('qbittorrent'):
+            # qBittorrent ne relit son ini qu'au démarrage : l'écrire pendant qu'il tourne laisserait l'ancien mot de passe actif
+            self.log('qbittorrent : réglages de la WebUI à changer -> arrêt avant écriture'); self.svc.stop('qbittorrent')
+        web = {'Enabled': 'true', 'Address': '127.0.0.1', 'Port': st['ports']['qbittorrent'], 'Username': q['user'], 'LocalHostAuth': 'false',   # 127.0.0.1 seulement : pas de mot de passe en local (plus de bannissement après des essais ratés)
+               'UseUPnP': 'false', 'MaxAuthenticationFailCount': 0, 'Password_PBKDF2': '"%s"' % pbkdf2(q['pass'])}
         pref = {'General\\Locale': 'fr', 'General\\ExitConfirm': 'false', 'General\\StartMinimized': 'true', 'General\\NoSplashScreen': 'true',
                 'Advanced\\updateCheck': 'false', 'Downloads\\SavePath': os.path.join(self.dl, 'downloads').replace('\\', '/') + '/'}
         pref.update({'WebUI\\' + k: v for k, v in web.items()})       # qBittorrent < 5 : [Preferences] WebUI\... ; 5.x (MigrationVersion 12) : section [WebUI]
@@ -434,7 +489,8 @@ class Chain:
     def _qbt_setup(self):
         st = self.state(); dl = os.path.join(self.dl, 'downloads')
         prefs = {'save_path': dl, 'temp_path_enabled': False, 'listen_port': st['torrent_port'], 'upnp': True, 'locale': 'fr',
-                 'web_ui_address': '127.0.0.1', 'web_ui_port': st['ports']['qbittorrent'], 'bypass_local_auth': False, 'auto_tmm_enabled': False,
+                 'web_ui_address': '127.0.0.1', 'web_ui_port': st['ports']['qbittorrent'], 'bypass_local_auth': True,   # = LocalHostAuth=false (sinon configure le remet)
+                 'web_ui_max_auth_fail_count': 0, 'auto_tmm_enabled': False,
                  'max_ratio_enabled': True, 'max_ratio': 1.5, 'max_seeding_time_enabled': True, 'max_seeding_time': 1440, 'max_ratio_act': 0,
                  'dont_count_slow_torrents': True, 'max_active_downloads': 4, 'max_active_torrents': 8}
         self.qbt('app/setPreferences', {'json': json.dumps(prefs)})
@@ -652,7 +708,7 @@ class Chain:
         def up(app, f):
             if app in down: raise RuntimeError('arrêté (port %d)' % st['ports'][app])
             return f()
-        chk('qBittorrent', lambda: up('qbittorrent', lambda: 'version %s' % self.qbt('app/version', timeout=5)))
+        chk('qBittorrent', lambda: up('qbittorrent', lambda: 'version %s' % self.qbt('app/version', timeout=5, _reset=False)))   # l'état ne relance rien
         for app in ARRS: chk(APPS[app]['name'], lambda app=app: up(app, lambda: 'version %s' % self.api(app, 'system/status', timeout=6).get('version')))
         if down:
             ok = False

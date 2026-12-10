@@ -59,6 +59,23 @@ class T(unittest.TestCase):
         self.assertTrue(ch.external()); self.assertEqual(ch.install()['etat'], 'externe')
         json.dump({'managed': 'savtv'}, open(p, 'w')); self.assertFalse(ch.external())
 
+    def test_ini_ok(self):
+        p = os.path.join(self.d, 'q.ini')
+        dlchain.ini_set(p, {'WebUI': {'LocalHostAuth': 'false', 'Password_PBKDF2': '"%s"' % dlchain.pbkdf2('bon')},
+                            'Preferences': {'WebUI\\LocalHostAuth': 'false', 'WebUI\\Password_PBKDF2': '"%s"' % dlchain.pbkdf2('bon')}})
+        self.assertTrue(dlchain.ini_ok(p, 'bon')); self.assertFalse(dlchain.ini_ok(p, 'autre'))
+        dlchain.ini_set(p, {'WebUI': {'LocalHostAuth': 'true'}}); self.assertFalse(dlchain.ini_ok(p, 'bon'))
+        self.assertFalse(dlchain.ini_ok(os.path.join(self.d, 'absent.ini'), 'bon'))
+
+    def test_etat_illisible_jamais_vide(self):
+        """Un état illisible ne doit jamais passer pour une chaîne neuve (sinon nouveau mot de passe qBittorrent -> bannissement)."""
+        ch = dlchain.Chain(self.d, self.d)
+        self.assertEqual(ch.state(), {})                       # absent : chaîne neuve
+        os.makedirs(ch.dl); open(ch.statef, 'w').write('{"qbt": ')   # tronqué
+        dlchain.time.sleep, old = (lambda s: None), dlchain.time.sleep
+        try: self.assertRaises(RuntimeError, ch.state)
+        finally: dlchain.time.sleep = old
+
     def test_non_installe(self):
         self.assertEqual(dlchain.Chain(self.d, self.d).status()['etat'], 'non installé')
 

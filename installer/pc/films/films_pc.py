@@ -149,6 +149,12 @@ _QS = {'op': None}
 def _qbt(path, data=None):
     import http.cookiejar
     c = _dl_keys().get('qbittorrent') or {}; base = c.get('url', 'http://127.0.0.1:8085')
+    if not _QS['op']:   # qBittorrent de Sav TV : accès local sans mot de passe (pas de connexion ratée = pas de bannissement)
+        try:
+            r = urllib.request.urlopen(urllib.request.Request(base + '/api/v2/' + path, urllib.parse.urlencode(data).encode() if data is not None else None), timeout=8)
+            b = r.read(); return json.loads(b) if b and b[:1] in b'[{' else b.decode('utf-8', 'replace')
+        except urllib.error.HTTPError as e:
+            if e.code != 403: raise
     for k in range(2):
         if not _QS['op'] or k:
             op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))

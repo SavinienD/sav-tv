@@ -1,5 +1,10 @@
 # Journal des versions
 
+## 1.9.12
+
+- Téléchargements : qBittorrent ne peut plus bloquer Sav TV (« adresse IP bannie »). L'accès local se fait sans mot de passe, et la chaîne se répare toute seule si ça arrive quand même ; « Réparer » remet tout au vert.
+- Le mot de passe de qBittorrent n'est plus changé pendant qu'il tourne (cause du blocage).
+
 ## 1.9.11
 
 - L'installeur pose et configure toute la chaîne de téléchargement d'un coup, sans Docker : Radarr (films), Sonarr (séries), Prowlarr (sites de torrents) et qBittorrent, en services Windows sur le PC (case « Téléchargements », cochée par défaut).

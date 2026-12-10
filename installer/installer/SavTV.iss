@@ -103,7 +103,7 @@ Name: "{autoprograms}\Sav TV (test)"; Filename: "{app}\python\pythonw.exe"; Para
 #else
 Name: "{autoprograms}\Sav TV"; Filename: "{app}\python\pythonw.exe"; Parameters: """{#DataDir}\pc\savtv_window.py"""; WorkingDir: "{app}"; IconFilename: "{app}\savtv.ico"; Comment: "Réglages de Sav TV (vidéos, télés, comptes)"
 Name: "{autoprograms}\Sav TV — Films & séries"; Filename: "{app}\python\pythonw.exe"; Parameters: """{#DataDir}\pc\films\films_pc.py"""; WorkingDir: "{#DataDir}\pc\films"; IconFilename: "{#DataDir}\pc\films\savtv_films.ico"; Comment: "Choisir des films et séries et les mettre sur la télé"
-Name: "{autodesktop}\Sav TV — Films & séries"; Filename: "{app}\python\pythonw.exe"; Parameters: """{#DataDir}\pc\films\films_pc.py"""; WorkingDir: "{#DataDir}\pc\films"; IconFilename: "{#DataDir}\pc\films\savtv_films.ico"; Comment: "Choisir des films et séries et les mettre sur la télé"; Tasks: desktopicon
+Name: "{autodesktop}\Sav TV — Films & séries"; Filename: "{app}\python\pythonw.exe"; Parameters: """{#DataDir}\pc\films\films_pc.py"""; WorkingDir: "{#DataDir}\pc\films"; IconFilename: "{#DataDir}\pc\films\savtv_films.ico"; Comment: "Choisir des films et séries et les mettre sur la télé"
 Name: "{autoprograms}\Guide Sav TV (à imprimer)"; Filename: "{#DataDir}\pc\admin\guide.pdf"; Comment: "Le guide en une page de la télécommande Sav TV"
 Name: "{autodesktop}\Sav TV"; Filename: "{app}\python\pythonw.exe"; Parameters: """{#DataDir}\pc\savtv_window.py"""; WorkingDir: "{app}"; IconFilename: "{app}\savtv.ico"; Comment: "Réglages de Sav TV (vidéos, télés, comptes)"; Tasks: desktopicon
 #endif

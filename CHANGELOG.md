@@ -1,5 +1,9 @@
 # Journal des versions
 
+## 1.9.7
+
+- Le raccourci « Sav TV — Films & séries » (catalogue, téléchargements) est toujours posé sur le Bureau, plus seulement dans le menu Démarrer.
+
 ## 1.9.6
 
 - Connexion à son compte YouTube, comme l'appli YouTube officielle des télés (code à saisir sur youtube.com/activate) : accueil recommandé, abonnements, historique, À regarder plus tard, « J'aime », playlists, reprise là où on s'était arrêté.

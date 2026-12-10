@@ -1,5 +1,10 @@
 # Journal des versions
 
+## 1.9.5
+
+- YouTube Music complet : recherche, artistes, albums, mix, file de lecture qui continue toute seule ; onglet « YouTube » sur l'accueil et carte « YouTube sans pub ».
+- Lecteur sur Samsung : plus d'écran bleu (la luminosité se règle par un voile, de 30 à 100 %) ; la vitesse est retirée (Tizen coupe le son hors de 1x). Android, LG et PC gardent vitesse, contraste et luminosité jusqu'à 150 %.
+
 ## 1.9.4
 
 - Nouveau lecteur façon Netflix sur la télé : titre en haut, barre et boutons, audio et sous-titres (taille, fond), luminosité, vitesse, épisode suivant, liste des épisodes, avance rapide.

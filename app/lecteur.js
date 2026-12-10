@@ -6,7 +6,8 @@
 var LECT=(function(){
 var L={act:false,x:null,info:null,item:null,eps:null,nx:null,vis:false,zone:1,bi:0,B:[],panel:'',pc:0,pi:[0,0,0],pr:0,ez:1,esn:null,ei:0,
  seek:null,hold:0,lastK:0,seekT:0,hT:0,kT:0,tk:0,lastS:-1,lastD:-1,card:false,cardOff:false,cd:10,cdS:-1,ov:{},rate:1,tok:0};
-var R={},RATES=[0.75,1,1.25,1.5],TW=1560;
+var R={},RATES=[0.75,1,1.25,1.5],TW=1560,TZ=/Tizen/.test(navigator.userAgent);   /* Samsung : vitesse != 1 = son coupé ; filtre CSS sur la vidéo = écran bleu */
+var LMIN=TZ?30:50,LMAX=TZ?100:150;
 function V(){return document.getElementById('v')}
 function A(){return window.JF&&JF.api}
 function S(){return JF.S}
@@ -99,7 +100,7 @@ function on(e,b){if(b){e.style.display='block';e.offsetWidth;e.className=(e.clas
 function epLab(x){return x.sn!=null&&x.en!=null?'S'+x.sn+':E'+x.en:(x.se||'')}
 function drawTitle(){var x=L.x;if(!x)return;var ep=x.ty=='Episode';
  R.tt.innerHTML=ep?'<div class="k">Série</div><div class="n">'+esc(x.ser||'')+'</div><div class="e">'+esc([epLab(x),x.t].filter(function(a){return a}).join(' · '))+'</div>':'<div class="k">Film</div><div class="n">'+esc(x.t||'')+'</div>'+(x.y?'<div class="e">'+esc(x.y)+'</div>':'')}
-function btns(){var x=L.x,B=[{id:'pp'},{id:'rw',l:'Reculer de 10 s'},{id:'ff',l:'Avancer de 10 s'}],G=[{id:'as',l:'Audio et sous-titres'},{id:'lum',l:'Luminosité'},{id:'spd',l:'Vitesse ('+String(L.rate).replace('.',',')+'x)'}];
+function btns(){var x=L.x,B=[{id:'pp'},{id:'rw',l:'Reculer de 10 s'},{id:'ff',l:'Avancer de 10 s'}],G=[{id:'as',l:'Audio et sous-titres'},{id:'lum',l:'Luminosité'}];if(!TZ)G.push({id:'spd',l:'Vitesse ('+String(L.rate).replace('.',',')+'x)'});
  if(L.nx)G.push({id:'nx',l:'Épisode suivant'});if(x&&x.ty=='Episode'&&L.eps)G.push({id:'eps',l:'Épisodes'});G.push({id:'inf',l:'Infos'});
  for(var i=0;i<B.length;i++)B[i].x=i*108;for(var j=0;j<G.length;j++)G[j].x=1728-76-(G.length-1-j)*108;return B.concat(G)}
 function drawBtns(keep){var cur=L.B[L.bi]&&L.B[L.bi].id;L.B=btns();if(keep&&cur)for(var i=0;i<L.B.length;i++)if(L.B[i].id==cur)L.bi=i;if(L.bi>=L.B.length)L.bi=L.B.length-1;
@@ -130,7 +131,7 @@ function skDraw(dir){var a=A(),d=a.dur(),df=Math.round(L.seek-L.sk0),p=d?L.seek/
   '<div class="mb" style="width:'+Math.round(1920*Math.max(0,Math.min(1,p)))+'px;background:#e50914"></div>';
  R.sk.style.left=(df<0?560:1360)+'px';on(R.sk,true)}
 /* ---------- luminosité ---------- */
-function applyLum(){var v=V(),f=[];if(!v)return;if(L.act&&PR.lum>100)f.push('brightness('+(PR.lum/100)+')');if(L.act&&PR.con!=100)f.push('contrast('+(PR.con/100)+')');var fs=f.join(' ');
+function applyLum(){var v=V(),f=[];if(!v)return;if(TZ){if(PR.lum>100)PR.lum=100;PR.con=100}if(!TZ&&L.act&&PR.lum>100)f.push('brightness('+(PR.lum/100)+')');if(!TZ&&L.act&&PR.con!=100)f.push('contrast('+(PR.con/100)+')');var fs=f.join(' ');
  if(v.style.webkitFilter!==fs)v.style.webkitFilter=fs;if(v.style.filter!==fs)v.style.filter=fs;
  if(R.dim){var o=L.act&&PR.lum<100?(1-PR.lum/100):0;R.dim.style.display=o?'block':'none';R.dim.style.opacity=o.toFixed(2)}}
 /* ---------- carte épisode suivant ---------- */
@@ -169,7 +170,7 @@ function drawPanel(){var k=L.panel,h='';if(!k)return;
   h+='</div><div class="st">Taille des sous-titres'+STY.map(function(o,n){return (n==3?'<b></b>Fond':'')+'<span class="ch'+(PR[o[0]]==o[1]?' s':'')+(L.pc==2&&L.pi[2]==n?' f':'')+'">'+o[2]+'</span>'}).join('')+'</div>'+
    '<div class="hi" style="left:300px">◀ ▶ ▲ ▼ : choisir  ·  OK : valider  ·  RETOUR : fermer</div>'}
  else if(k=='lum'){var rg=function(n,lab,v,lo,hi){return '<div class="rg'+(L.pr==n?' f':'')+'"><div class="lt">'+lab+'</div><div class="sl"><i style="-webkit-transform:scaleX('+((v-lo)/(hi-lo))+');transform:scaleX('+((v-lo)/(hi-lo))+')"></i></div><div class="vl">'+v+' %</div></div>'};
-  h='<div class="bx">'+rg(0,'Luminosité',PR.lum,50,150)+rg(1,'Contraste',PR.con,50,150)+'<div class="rg'+(L.pr==2?' f':'')+'" style="height:72px"><div class="lt" style="top:16px">Réinitialiser (100 %)</div></div>'+
+  h='<div class="bx">'+rg(0,'Luminosité',PR.lum,LMIN,LMAX)+(TZ?'<div class="rg'+(L.pr==1?' f':'')+'" style="height:72px"><div class="lt" style="top:16px;font-size:24px;opacity:.75">Plus lumineux ou plus contrasté : Mode image de la télé (bouton bleu, hors lecture)</div></div>':rg(1,'Contraste',PR.con,50,150))+'<div class="rg'+(L.pr==2?' f':'')+'" style="height:72px"><div class="lt" style="top:16px">Réinitialiser (100 %)</div></div>'+
    '<div style="font-size:21px;color:rgba(255,255,255,.5);margin-top:10px">◀ ▶ : régler  ·  ▲ ▼ : changer de ligne  ·  RETOUR : fermer  ·  réglage gardé pour tous les films</div></div>'}
  else if(k=='spd'){h='<div class="bx" style="top:760px"><div style="font-size:32px;font-weight:800;margin-bottom:24px">Vitesse de lecture</div>'+RATES.map(function(r,n){return '<div class="sp'+(r==L.rate?' s':'')+(L.pr==n?' f':'')+'"><i></i>'+String(r).replace('.',',')+'x'+(r==1?' (normale)':'')+'</div>'}).join('')+'</div>'}
  else if(k=='eps'){var E=epsOf(L.esn),SN=seasons(),a2=A();h='<div class="h1" style="left:96px;top:420px">'+esc(L.x.ser||'Épisodes')+'</div><div class="sn">'+SN.map(function(n){return '<span class="'+(n==L.esn?(L.ez==0?'f':'s'):'')+'">Saison '+n+'</span>'}).join('')+'</div><div class="es">';
@@ -199,7 +200,7 @@ function keyPanel(k,BK){var p=L.panel;
    else if(k==13){if(L.pc==0)return pickAud(auds()[L.pi[0]]);return pickSub(subsL()[L.pi[1]])}}
   else{if(k==37&&L.pi[2]>0)L.pi[2]--;else if(k==39&&L.pi[2]<n[2]-1)L.pi[2]++;else if(k==38){L.pc2=L.pi[2];L.pc=1}else if(k==13)return pickSty(STY[L.pi[2]])}
   for(var c=0;c<2;c++)L.pi[c]=Math.max(0,Math.min(L.pi[c],n[c]-1));drawPanel();subCls();return}
- if(p=='lum'){if(k==38&&L.pr>0)L.pr--;else if(k==40&&L.pr<2)L.pr++;else if((k==37||k==39)&&L.pr<2){var key=L.pr?'con':'lum';PR[key]=Math.max(50,Math.min(150,PR[key]+(k==39?10:-10)));lss('lect_'+key,PR[key]);applyLum()}
+ if(p=='lum'){if(k==38&&L.pr>0)L.pr--;else if(k==40&&L.pr<2)L.pr++;else if((k==37||k==39)&&L.pr<2){var key=L.pr?'con':'lum';if(TZ&&key=='con')return;PR[key]=Math.max(key=='lum'?LMIN:50,Math.min(key=='lum'?LMAX:150,PR[key]+(k==39?10:-10)));lss('lect_'+key,PR[key]);applyLum()}
   else if(k==13&&L.pr==2){PR.lum=100;PR.con=100;lss('lect_lum',100);lss('lect_con',100);applyLum()}else if(k==13)closePanel();drawPanel();return}
  if(p=='spd'){if(k==37&&L.pr>0)L.pr--;else if(k==39&&L.pr<RATES.length-1)L.pr++;else if(k==13){setRate(RATES[L.pr]);closePanel();return}drawPanel();return}
  if(p=='eps'){var E=epsOf(L.esn),SN=seasons(),si=SN.indexOf(L.esn);
@@ -207,7 +208,7 @@ function keyPanel(k,BK){var p=L.panel;
   else{if(k==37&&L.ei>0)L.ei--;else if(k==39&&L.ei<E.length-1)L.ei++;else if(k==38&&SN.length>1)L.ez=0;else if(k==13&&E[L.ei]){var e=E[L.ei];if(e.id==L.x.id){closePanel();return}closePanel(true);A().start(e,e.pos>60&&!e.pl?e.pos:0,false);return}}
   drawPanel();return}
  if(p=='inf'){if(k==13)closePanel();return}}
-function setRate(r){var v=V();L.rate=r;try{v.defaultPlaybackRate=r;v.playbackRate=r}catch(e){}UI.toast('Vitesse : '+String(r).replace('.',',')+'x',1400);drawBtns(true)}
+function setRate(r){var v=V();if(TZ)r=1;L.rate=r;try{v.defaultPlaybackRate=r;v.playbackRate=r}catch(e){}UI.toast('Vitesse : '+String(r).replace('.',',')+'x',1400);drawBtns(true)}
 function toggle(){var v=V(),s=S();if(!s.P||!s.P.info)return;if(v.paused){try{var pr=v.play();if(pr&&pr.catch)pr.catch(function(){})}catch(e){}}else v.pause()}
 function act(b){if(!b)return;var id=b.id;
  if(id=='pp')toggle();else if(id=='rw'||id=='ff'){seekKey(id=='rw'?-1:1,false)}else if(id=='nx')playNext();else openPanel(id)}

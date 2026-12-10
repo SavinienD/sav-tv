@@ -169,7 +169,7 @@ def vitem(vid, t, ch='', cid='', d='', v='', p='', img=''):
     if not s: return None  # direct, première, Short : exclus (lecture par segments seulement pour les vidéos)
     h = hours(p); ts = time.time() - h * 3600 if h is not None else 0
     return {'id': vid, 't': t, 'ch': ch, 'cid': cid, 'd': d, 's': s, 'v': short_views(v), 'p': p, 'ts': int(ts),
-            'img': img or 'https://i.ytimg.com/vi/%s/hqdefault.jpg' % vid}
+            'img': thumb(img) or 'https://i.ytimg.com/vi/%s/hqdefault.jpg' % vid}
 def from_vr(x, ch='', cid=''):
     o = x.get('ownerText') or x.get('longBylineText') or x.get('shortBylineText') or {}
     be = walk(o, 'browseEndpoint')
@@ -329,9 +329,13 @@ def favs_edit(add=None, dele=None):
     return favs()
 
 # ---------- accueil ----------
+def thumb(u):
+    """Vignettes « *_custom_N » : URL signées qui expirent (404 au bout de quelques heures, vu 09/12) -> même vignette non signée."""
+    return re.sub(r'(/vi/[A-Za-z0-9_-]{11}/)(hq720|hqdefault|sddefault|mqdefault)_custom_\d+\.jpg\?.*$', r'\1\2.jpg', u or '')
 def fresh(x):
     x = dict(x)
     if x.get('ts'): x['p'] = ago(x['ts'])
+    if x.get('img'): x['img'] = thumb(x['img'])
     return x
 def home():
     if not B.get('bg'):  # banc : relit le cache écrit par le vrai relais
@@ -371,7 +375,9 @@ def home():
         if name == 'Infos': name = 'Infos des créateurs'
         if L: rows.append({'t': name, 'k': 'theme', 'items': L})
     try:
-        M = B['music']() if B.get('music') else None
+        M = None
+        if B.get('music'):  # music_json peut lancer yt-dlp (10 s et plus) quand son cache a expiré : jamais plus de 1,5 s ici
+            box = []; th = threading.Thread(target=lambda: box.append(B['music']()), daemon=True); th.start(); th.join(1.5); M = box[0] if box else None
         if M and M.get('ytm'):
             L = [{'id': bytes.fromhex(m['k'][2:]).decode(), 't': m['t'], 'ch': m.get('a', ''), 'cid': '', 'd': '', 's': 0, 'v': '', 'p': '', 'img': m['img']} for m in M['ytm'][:20] if m.get('k', '').startswith('y_')]
             if L: rows.append({'t': 'Musique · top clips France', 'k': 'music', 'items': L})
@@ -456,6 +462,9 @@ def _ydl(name):
         YD[name] = yt_dlp.YoutubeDL(o); YD[name + '_vd'] = _cfg()['vd']
     return YD[name]
 PEND = {}  # vid -> Event (résolution en cours : on la rejoint au lieu d'en lancer une 2e)
+BAD = {}  # vid -> (t, raison) : titres illisibles sans compte (Premium, supprimés, privés) ; cache négatif 6 h (sinon 3-5 s perdus à chaque essai)
+INDISPO = re.compile(r'Music Premium|Premium members|Video unavailable|Private video|has been removed|no longer available|not available in your country|members-only|Join this channel', re.I)
+class Indispo(RuntimeError): pass
 YTU_MAX = 400  # URL de lecture gardées dans relay.YTU (≈ 2 Ko chacune) : périmées (> 3 h) puis les plus anciennes retirées
 def _ytu_trim():
     Y = B['YTU']
@@ -474,6 +483,8 @@ def resolve(vid, who='play'):
     (available_at, souvent 5-8 s) avant que les URL répondent : les URL n'entrent dans relay.YTU qu'à cette heure-là."""
     i = INFO.get(vid)
     if i and time.time() - i['t'] < 2.5 * 3600: return i
+    b = BAD.get(vid)
+    if b and time.time() - b[0] < 6 * 3600: raise Indispo(b[1])
     ev = PEND.get(vid)
     if ev: ev.wait(15); i = INFO.get(vid)
     if i and time.time() - i['t'] < 2.5 * 3600: return i
@@ -490,7 +501,11 @@ def resolve(vid, who='play'):
                 if info: break
             except Exception as e:
                 log('resolve', vid, name, str(e)[:160]); YD.pop(name, None); _bot_check(e, name)
-        if not info: raise RuntimeError('vidéo illisible')
+                if INDISPO.search(str(e)):  # inutile de réessayer avec un autre client
+                    BAD[vid] = (time.time(), 'premium' if 'Premium' in str(e) else 'indisponible')
+                    if len(BAD) > 2000: BAD.clear()
+                    break
+        if not info: raise Indispo(BAD[vid][1]) if vid in BAD and time.time() - BAD[vid][0] < 60 else RuntimeError('vidéo illisible')
         rf = info.get('requested_formats') or [info]
         lang = next((f.get('language') for f in rf if f.get('language')), None) or info.get('language') or ''
         sub = None; man = info.get('subtitles') or {}; aut = info.get('automatic_captions') or {}
@@ -684,6 +699,8 @@ def handle(h, p):
     q = _q(h); g = lambda k, d='': (q.get(k) or [d])[0]
     try:
         r = p[0] if p else ''
+        if r == 'm':  # YouTube Music (ytm.py)
+            import ytm; return ytm.handle(h, p[1:])
         if r == 'home.json': return _j(h, home())
         if r == 'search.json':
             s = g('q').strip()[:100]
@@ -704,7 +721,11 @@ def handle(h, p):
             v = g('id')
             if not VID.fullmatch(v): return h.send(400)
             ACT['t'] = time.time()
-            if g('wait') == '1': return _j(h, ready(v))
+            b_ = BAD.get(v)
+            if b_ and time.time() - b_[0] < 6 * 3600: return _j(h, {'ok': 0, 'np': 1, 'err': b_[1]}, 410)  # illisible : l'appli passe au suivant tout de suite
+            if g('wait') == '1':
+                try: return _j(h, ready(v))
+                except Indispo as e: return _j(h, {'ok': 0, 'np': 1, 'err': str(e)}, 410)
             prefetch(v); return _j(h, {'ok': 1})
         if r == 'hls' and len(p) == 2 and re.fullmatch(r'y_[0-9a-f]{22}\.m3u8', p[1]):
             try: d, t0 = float(g('d', '0') or 0), float(g('t', '0') or 0)

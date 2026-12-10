@@ -40,17 +40,11 @@ def offline_page(p):
 
 def main():
     p = port()
-    for _ in range(20):
-        if up(p): break
-        time.sleep(1)
-    url = 'http://localhost:%d/admin/' % p if up(p) else offline_page(p)
-    b = browser()
-    if b:
-        prof = os.path.join(os.environ.get('LOCALAPPDATA', os.path.expanduser('~')), 'SavTV', 'fenetre')
-        subprocess.Popen([b, '--app=' + url, '--user-data-dir=' + prof, '--window-size=1120,860', '--no-first-run', '--no-default-browser-check',
-                          '--disable-features=Translate,msEdgeSidebar', '--lang=fr'], close_fds=True, creationflags=0x00000008)
-    else:
-        webbrowser.open(url)
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import fenetre
+    prof = os.path.join(os.environ.get('LOCALAPPDATA', os.path.expanduser('~')), 'SavTV', 'fenetre')
+    fenetre.ouvrir('http://localhost:%d/admin/' % p, prof, 'Sav TV', icone=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'admin', 'favicon.ico'),
+                   attendre_url=lambda: up(p))
 
 
 if __name__ == '__main__':

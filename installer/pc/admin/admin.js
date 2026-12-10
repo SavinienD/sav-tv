@@ -22,18 +22,33 @@ async function refresh() {
     const st = await api("status"); S.st = st;
     $("#pill").className = "pill " + (st.jellyfin.ok ? "ok" : "wait");
     $("#pilltxt").textContent = st.jellyfin.ok ? "Sav TV fonctionne" : "Sav TV fonctionne · vidéos du PC en préparation";
-    $("#addr").textContent = st.ip + ":" + st.port;
-    $("#addr2").innerHTML = "Ou, sur un téléphone / ordinateur du même Wi-Fi : <b>http://" + esc(st.mdns) + ":" + st.port + "</b>";
+    $("#portable").hidden = !st.portable;
+    for (const id of ["#addr", "#awake", "#tvseenh", "#tvseen"]) $(id).hidden = !!st.portable;
+    if (st.portable) {
+      $("#tvtitle").textContent = "Regarder Sav TV";
+      $("#tvintro").innerHTML = "Ici, l'appli de la télé s'ouvre dans une fenêtre de ce PC : chaînes, YouTube, Twitch, films gratuits, musique.";
+      $("#addr2").innerHTML = "Une fois Sav TV installé, cette carte affiche l'adresse à taper sur la télé.";
+    } else {
+      $("#addr").textContent = st.ip + ":" + st.port;
+      $("#addr2").innerHTML = "Ou, sur un téléphone / ordinateur du même Wi-Fi : <b>http://" + esc(st.mdns) + ":" + st.port + "</b>";
+    }
     const tv = st.tvs.filter(t => Date.now() / 1000 - t.last < 30 * 86400);
     $("#tvseen").innerHTML = tv.length ? tv.map(t => `<li><div class="info"><div class="t">${esc(tvName(t.ua))}</div><div class="p">${esc(t.ip)}</div></div><span class="tag ${Date.now() / 1000 - t.last < 120 ? "ok" : ""}">${Date.now() / 1000 - t.last < 120 ? "en ce moment" : ago(t.last)}</span></li>`).join("") : '<li class="muted">Aucune pour l\'instant.</li>';
     const o = st.outils || {};
-    $("#tools").textContent = "Version " + st.version + " · yt-dlp " + (o["yt-dlp"] || "?") + " · streamlink " + (o.streamlink || "?") + " (mis à jour automatiquement chaque jour)";
+    $("#tools").textContent = "Version " + st.version + " · yt-dlp " + (o["yt-dlp"] || "?") + " · streamlink " + (o.streamlink || "?") + (st.portable ? "" : " (mis à jour automatiquement chaque jour)");
     $("#foot").textContent = "Sav TV " + st.version + " — " + st.pc;
     const d = [["PC", st.pc], ["Adresse pour la télé", st.url_tv], ["Toutes les adresses du PC", st.ips.join(", ")], ["Nom réseau", st.mdns + " (mDNS : " + st.mdns_stats.mdns + " réponses, SSDP : " + st.mdns_stats.ssdp + ")"],
       ["Jellyfin", st.jellyfin.ok ? "prêt (" + (st.jellyfin.version || "") + ")" : st.jellyfin.etape], ["En marche depuis", Math.round(st.uptime_s / 60) + " min"], ["Données", st.data],
       ["Extensions", (st.plugins || []).map(p => p.name + (p.erreur ? " (erreur)" : "")).join(", ") || "aucune"]];
     $("#diag").innerHTML = d.map(([k, v]) => `<div>${esc(k)}</div><div>${esc(v)}</div>`).join("");
     for (const p of st.plugins || []) loadPlugin(p.name);
+    if (st.portable) for (const id of ["#plug-tv", "#plug-update"]) {      // mode découverte : cartes en lecture seule
+      const sec = $(id); if (!sec) continue;
+      sec.querySelectorAll(".pbody button").forEach(b => { b.disabled = true; b.title = "Désactivé en mode découverte"; });
+      if (!sec.querySelector(".pnote")) { const n = document.createElement("p"); n.className = "pnote muted small";
+        n.textContent = id === "#plug-tv" ? "Mode découverte : la recherche et l'installation sur une télé se font depuis le Sav TV installé (ici, rien n'est envoyé à la télé)."
+                                          : "Mode découverte : les mises à jour se font dans le Sav TV installé."; sec.querySelector("h2").after(n); }
+    }
     if (st.jellyfin.ok && !S.foldersLoaded) loadFolders();
   } catch (e) {
     $("#pill").className = "pill bad"; $("#pilltxt").textContent = "Serveur arrêté";
@@ -107,6 +122,7 @@ async function foyer() {
 }
 async function power() {
   try {
+    const s = S.st || await api("status"); if (s.portable) return;      // mode découverte : on ne touche pas aux réglages du PC
     const p = await api("power"); if (p.secteur_min == null) return;
     $("#power").hidden = false;
     $("#powertxt").textContent = p.secteur_min ? "Mise en veille du PC sur secteur : après " + p.secteur_min + " min sans activité." : "Le PC ne se met jamais en veille sur secteur.";
@@ -114,4 +130,13 @@ async function power() {
   } catch (e) {}
 }
 $("#btnpower").onclick = async () => { try { await api("power", {never: true}); toast("Mise en veille désactivée (sur secteur)"); power(); } catch (e) { toast(e.message); } };
+// ---- l'appli de la télé dans une fenêtre du PC (16:9, clavier = télécommande)
+function watch() {
+  // fenêtre native Sav TV (WebView2) : 2e fenêtre gérée par l'appli ; sinon fenêtre surgissante du navigateur
+  if (window.pywebview && window.pywebview.api && window.pywebview.api.regarder) { window.pywebview.api.regarder(); return; }
+  const w = Math.min(1600, Math.round(screen.availWidth * 0.8)), h = Math.round(w * 9 / 16);
+  const win = window.open("/app/index.html", "savtv_tele", "popup,width=" + w + ",height=" + h + ",left=" + Math.round((screen.availWidth - w) / 2) + ",top=" + Math.max(0, Math.round((screen.availHeight - h) / 2 - 20)));
+  if (win) win.focus(); else toast("La fenêtre n'a pas pu s'ouvrir : autorisez les fenêtres pop-up pour localhost.", 6000);
+}
+$("#btnwatch").onclick = watch; $("#btnwatch2").onclick = watch;
 refresh(); foyer(); power(); setInterval(refresh, 5000);

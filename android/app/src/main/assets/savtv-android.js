@@ -97,7 +97,7 @@ function hcall(f){inner++;try{return f()}finally{inner--}}
 function abs(u){try{return new URL(String(u),location.href).href}catch(e){return String(u)}}
 function isHls(u){return /\.m3u8(\?|#|$)|mpegurl/i.test(u)}
 /* lectures « VOD par le relais » (Pluto, YouTube, q_) : la playlist grandit sans ENDLIST -> démarrer au début, pas au direct */
-function fromStart(u){return /\/tw\/[pyq]_[^\/]*\/index\.m3u8/.test(u)}
+function fromStart(u){return /\/(tw\/[pyq]_[^\/]*\/index|yt\/hls\/[pyq]_[^\/?]*)\.m3u8/.test(u)}
 function ev(el,n){try{el.dispatchEvent(new Event(n))}catch(e){}}
 function cssOn(on){var h=document.documentElement;if(!h)return;var c=' savnat';h.className=h.className.replace(/\s*\bsavnat\b/g,'')+(on?c:'')}
 function ensureCss(){if(document.getElementById('savtv-android-css')||!document.head)return;var s=document.createElement('style');s.id='savtv-android-css';

@@ -1,4 +1,4 @@
-"""Sav TV — Jellyfin local : premier démarrage sans assistant, clés pour le relais, dossiers de vidéos.
+r"""Sav TV — Jellyfin local : premier démarrage sans assistant, clés pour le relais, dossiers de vidéos.
 Le serveur Jellyfin (service « SavTVJellyfin ») écoute sur 127.0.0.1:<jellyfin_port> seulement ; la télé passe par le relais (jf.py).
 setup() : assistant par l'API (fr/FR), compte « savtv » (mot de passe aléatoire), clé API « SavTV »,
           écrit %ProgramData%\SavTV\jellyfin_key.json (lu par jf.py) ; idempotent.
@@ -114,7 +114,17 @@ def setup():
         _log('assistant terminé')
         time.sleep(2)
     if not s: return {'ok': False, 'etape': 'Jellyfin déjà configuré sans le compte Sav TV (supprimer %ProgramData%\\SavTV\\jellyfin pour repartir de zéro)'}
-    tok, uid = login()
+    cur = None
+    try: cur = json.load(open(_key_path(), encoding='utf-8'))
+    except Exception: pass
+    # jeton utilisateur : on garde celui du fichier s'il marche encore. Une nouvelle connexion du même appareil RÉVOQUE l'ancien jeton :
+    # se reconnecter à chaque démarrage sans réécrire le fichier donnait des 401 sur /jf/play (vu le 08/12).
+    tok = uid = None
+    if cur and cur.get('user_token') and cur.get('url') == CTX['url']:
+        try:
+            me = req('/Users/Me', token=cur['user_token'], timeout=8); tok, uid = cur['user_token'], me.get('Id') or cur.get('user_id')
+        except Exception: tok = None
+    if not tok: tok, uid = login()
     # réglages utiles à la télé : reprise dès 1 %, langue des métadonnées
     try:
         c = req('/System/Configuration', token=tok)
@@ -133,11 +143,8 @@ def setup():
             key = next((k['AccessToken'] for k in ks if k.get('AppName') == 'SavTV'), None)
     except Exception as e: _log('clé api', e)
     if not key: return {'ok': False, 'etape': 'clé API non créée'}
-    cur = None
-    try: cur = json.load(open(_key_path(), encoding='utf-8'))
-    except Exception: pass
     want = {'url': CTX['url'], 'api_key': key, 'user_id': uid, 'user': s['user'], 'user_token': tok, 'device_id': 'savtv-relais'}
-    if not cur or any(cur.get(k) != v for k, v in want.items() if k != 'user_token') or not cur.get('user_token'):
+    if not cur or any(cur.get(k) != v for k, v in want.items()):
         want['created'] = time.strftime('%Y-%m-%d %H:%M:%S'); _save(_key_path(), want); _log('jellyfin_key.json écrit')
     return {'ok': True, 'etape': 'prêt', 'version': info.get('Version')}
 

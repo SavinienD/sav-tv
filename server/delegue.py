@@ -7,12 +7,15 @@ Pourquoi : depuis une IP de centre de données, YouTube refuse la lecture (« Si
 Oracle (SAVTV_CLOUD=1) :
   - relais du PC joignable (tunnel SSH du PC vers 127.0.0.1:SAVTV_DELEGATE_PORT, défaut 18899, secret SAVTV_DELEGATE) :
     la résolution ET les octets vidéo passent par le PC (IP résidentielle) ; ffmpeg d'Oracle lit
-    http://127.0.0.1:18899/yd/ytp/v?k=..&q=..&dt=.. ; le reste (remux HLS, playlists, navigation) reste sur Oracle ;
+    http://127.0.0.1:18899/yd/ytp/v?k=..&q=..&dt=.. (MP4 progressif) ou, si YouTube impose une attente > 2,5 s
+    (durée de la pub), le HLS visionos proxifié : /yd/hlsm/v.m3u8 (playlist réécrite) + /yd/hlss/seg.ts?u=.. (segments,
+    googlevideo seulement) — même bascule que ytv.ready() sur le PC ; le reste (remux HLS, navigation) reste sur Oracle ;
   - sinon : YouTube et Musique masqués proprement (accueil YouTube, top musique et rangées de recherche vides avec
     'off': 1 et 'msg' ; /yt/warm et /tw/y_|q_/start -> {'err': msg} ; /version -> 'yt': 0). Plus aucun appel yt-dlp
     depuis l'IP d'Oracle (évite d'aggraver son blocage).
-PC (relais normal) : si le secret existe (SAVTV_DELEGATE ou ~/.config/oracle/savtv_delegue.env), petit serveur séparé
-  sur 127.0.0.1:SAVTV_DELEGATE_LISTEN (défaut 8897), seul port exposé au tunnel ; routes /yd/ping|warm|resolve|ytp|subs,
+PC (relais PROD seulement : port 8899, ou SAVTV_DELEGATE_SERVE=1 ; les bancs n'ouvrent plus 8897) : si le secret existe
+  (SAVTV_DELEGATE ou ~/.config/oracle/savtv_delegue.env), petit serveur séparé sur 127.0.0.1:SAVTV_DELEGATE_LISTEN
+  (défaut 8897, nouvel essai toutes les 30 s si le port est pris), seul port exposé au tunnel ; routes /yd/ping|warm|resolve|ytp|hlsm|hlss|subs,
   toutes sous jeton (en-tête X-SavTV-Delegate ou ?dt=). Le tunnel ne donne donc PAS accès aux routes télé du PC (key, launch, st...).
 Crochets dans relay.py : delegue_hooks.py (import + bind, et une ligne dans do_GET après token_ok)."""
 import hashlib, hmac, json, os, re, sys, threading, time, urllib.error, urllib.parse, urllib.request
@@ -23,7 +26,9 @@ DPORT = int(os.environ.get('SAVTV_DELEGATE_PORT', '18899'))       # Oracle : bou
 LISTEN = int(os.environ.get('SAVTV_DELEGATE_LISTEN', '8897'))     # PC : serveur délégué (127.0.0.1 seulement)
 MSG = 'YouTube indisponible sur ce serveur'
 VID = re.compile(r'[A-Za-z0-9_-]{11}'); KEY = re.compile(r'(y_[0-9a-f]{22}|q_[A-Za-z0-9_]{1,40})')
-B = {'R': None}; ST = {'on': False, 't': 0.0}; DYTU = {}; DL = threading.Lock()
+B = {'R': None}; ST = {'on': False, 't': 0.0}; DYTU = {}; DVID = {}; DHLS = {}; DL = threading.Lock()
+HLS_MIN = 2.5   # attente imposée (s) au-delà de laquelle on passe en HLS visionos, comme ytv.ready()
+GV = ('.googlevideo.com', '.youtube.com')  # seuls hôtes que /yd/hlss accepte de relayer
 
 def _secret():
     s = os.environ.get('SAVTV_DELEGATE', '').strip()
@@ -53,9 +58,11 @@ def on():
     except Exception: ok = False
     if ok != ST['on']: log('relais du PC', 'joignable' if ok else 'injoignable')
     ST['on'] = ok; ST['t'] = time.time(); return ok
-def _proxy(k, q, has_a):
-    base = 'http://127.0.0.1:%d/yd/ytp/%%s?%s' % (DPORT, urllib.parse.urlencode({'k': k, 'q': q, 'dt': SECRET}))
-    return base % 'v', (base % 'a' if has_a else None)
+def _proxy(k, q, has_a, mode='prog'):
+    # une seule mise en forme : q encodé contient des « % » (accents : %C3%A9) -> pas de 2e « % » sur la chaîne (bug du 08/12 00:34)
+    qs = urllib.parse.urlencode({'k': k, 'q': q, 'dt': SECRET})
+    u = (lambda w: 'http://127.0.0.1:%d/yd/hlsm/%s.m3u8?%s' % (DPORT, w, qs)) if mode == 'hls' else (lambda w: 'http://127.0.0.1:%d/yd/ytp/%s?%s' % (DPORT, w, qs))
+    return u('v'), (u('a') if has_a else None)
 def cloud_resolve(login, now=True):
     """Remplace relay._yt_resolve sur Oracle : (url vidéo, url audio) servies par le PC, ou erreur propre."""
     if not KEY.fullmatch(login): raise ValueError('clé YouTube inconnue')
@@ -63,7 +70,7 @@ def cloud_resolve(login, now=True):
     q = (B['R'].MUS.get('q') or {}).get(login, '') if login.startswith('q_') else ''
     d = _call('resolve', {'k': login, 'q': q, 'now': 1 if now else 0}, timeout=120)
     if not d.get('ok'): raise RuntimeError(d.get('err') or 'relais du PC : échec')
-    return _proxy(login, q, d.get('a'))
+    return _proxy(login, q, d.get('a'), d.get('mode'))
 def _wrap_send(h, fn):
     orig = h.send
     def send(code, body=b'', ctype='text/plain'):
@@ -109,7 +116,7 @@ def warm(h, up):
     try:
         d = _call('warm', {'id': v, 'wait': 1}, timeout=90)
         if d.get('ok'):
-            k = ykey(v); vu, au = _proxy(k, '', d.get('a')); B['R'].YTU[k] = (time.time(), vu, au)
+            k = ykey(v); vu, au = _proxy(k, '', d.get('a'), d.get('mode')); B['R'].YTU[k] = (time.time(), vu, au)
         return _j(h, d, 200 if d.get('ok') else 502)
     except Exception as e:
         log('warm', v, str(e)[:120]); return _j(h, {'err': 'relais du PC : ' + str(e)[:80]}, 502)
@@ -143,13 +150,56 @@ def pc_resolve(k, q, now):
             if q: R.MUS['q'][k] = q
             vu, au = R._yt_resolve(k if not vid else ykey(vid)); c = (time.time(), vu, au, 0, {})
         with DL:
-            DYTU[(k, q)] = c
+            DYTU[(k, q)] = c; DVID[(k, q)] = vid
             if len(DYTU) > 400:
                 for x in sorted(DYTU, key=lambda z: DYTU[z][0])[:100]: DYTU.pop(x, None)
         log('résolu pour Oracle', k, q[:40], '%d ms' % ((time.time() - t0) * 1000))
     w = c[3] - time.time()
     if now and w > 0: time.sleep(min(w + 0.3, 15))
     return c
+def pc_ready(k, q):
+    """Lecture immédiate : (c, mode). Attente imposée courte -> MP4 progressif après l'attente ; longue -> HLS visionos
+    (pas d'attente de pub ; URL mémorisées dans DHLS, servies par /yd/hlsm)."""
+    c = pc_resolve(k, q, False); w = c[3] - time.time()
+    Y = getattr(B['R'], 'ytv', None); vid = DVID.get((k, q))
+    if w > HLS_MIN and Y and vid and hasattr(Y, 'hls'):
+        h = DHLS.get((k, q))
+        if h and time.time() - h[0] < 2.5 * 3600: return c, 'hls'
+        try:
+            r = Y.hls(vid)
+            if r:
+                with DL:
+                    DHLS[(k, q)] = (time.time(), r[0], r[1])
+                    if len(DHLS) > 200:
+                        for x in sorted(DHLS, key=lambda z: DHLS[z][0])[:50]: DHLS.pop(x, None)
+                log('HLS pour Oracle', k, 'attente évitée %.1f s' % w); return c, 'hls'
+        except Exception as e: log('hls', k, str(e)[:120])
+    if w > 0: time.sleep(min(w + 0.3, 15))
+    return c, 'prog'
+def _gv_ok(u):
+    try: pu = urllib.parse.urlsplit(u)
+    except Exception: return False
+    h = (pu.hostname or '').lower()
+    return pu.scheme == 'https' and not pu.username and pu.port in (None, 443) and any(h.endswith(d) for d in GV)
+def _seg_name(u):
+    n = urllib.parse.urlsplit(u).path.rsplit('/', 1)[-1]
+    ext = n.rsplit('.', 1)[-1].lower() if '.' in n else ''
+    return 'seg.' + (ext if ext in ('ts', 'aac', 'mp4', 'm4s', 'm4a', 'm4v') else 'ts')   # ffmpeg vérifie l'extension des segments
+def _rewrite(text, base):
+    """Playlist HLS googlevideo -> URI absolues-chemin servies par ce même serveur (via le tunnel côté Oracle)."""
+    dt = urllib.parse.quote(SECRET, safe='')
+    def seg(u):
+        a = urllib.parse.urljoin(base, u)
+        if not _gv_ok(a): raise ValueError('hôte refusé')
+        if urllib.parse.urlsplit(a).path.endswith(('.m3u8', '.m3u')): return '/yd/hlsp.m3u8?u=%s&dt=%s' % (urllib.parse.quote(a, safe=''), dt)
+        return '/yd/hlss/%s?u=%s&dt=%s' % (_seg_name(a), urllib.parse.quote(a, safe=''), dt)
+    out = []
+    for l in text.splitlines():
+        s = l.strip()
+        if not s: continue
+        if s.startswith('#'): out.append(re.sub(r'URI="([^"]+)"', lambda m: 'URI="%s"' % seg(m.group(1)), s))
+        else: out.append(seg(s))
+    return '\n'.join(out) + '\n'
 class PCH(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def _send(self, code, body=b'', ctype='application/json'):
@@ -172,21 +222,57 @@ class PCH(BaseHTTPRequestHandler):
                 if g('wait') != '1':
                     if Y: Y.prefetch(v)
                     return self._json({'ok': 1})
-                t0 = time.time(); c = pc_resolve(ykey(v), '', True)
-                return self._json(dict(c[4], ok=1, a=bool(c[2]), mode='prog', wait=round(max(0, c[3] - t0), 1), ms=int((time.time() - t0) * 1000)))
+                t0 = time.time(); c, mode = pc_ready(ykey(v), '')
+                return self._json(dict(c[4], ok=1, a=bool(c[2]) or mode == 'hls', mode=mode, wait=round(max(0, c[3] - t0), 1), ms=int((time.time() - t0) * 1000)))
             if r == 'resolve':
                 k, q = g('k'), g('q')[:200]
                 if not KEY.fullmatch(k): return self._send(400, b'{}')
-                c = pc_resolve(k, q, g('now') == '1')
-                return self._json({'ok': 1, 'a': bool(c[2])})
+                if g('now') == '1':
+                    c, mode = pc_ready(k, q); return self._json({'ok': 1, 'a': bool(c[2]) or mode == 'hls', 'mode': mode})
+                c = pc_resolve(k, q, False); return self._json({'ok': 1, 'a': bool(c[2]), 'mode': 'prog'})
             if r == 'subs':
                 v = g('id'); Y = getattr(B['R'], 'ytv', None)
                 if not VID.fullmatch(v) or not Y: return self._json({'cues': [], 'kind': ''})
                 return self._json(Y.subs(v))
             if r == 'ytp' and len(p) == 3 and p[2] in ('v', 'a'): return self._ytp(g('k'), g('q')[:200], p[2])
+            if r == 'hlsm' and len(p) == 3 and p[2] in ('v.m3u8', 'a.m3u8'):
+                k, q = g('k'), g('q')[:200]
+                if not KEY.fullmatch(k): return self._send(400, b'{}')
+                h = DHLS.get((k, q))
+                if not h or time.time() - h[0] > 2.5 * 3600:
+                    c, mode = pc_ready(k, q); h = DHLS.get((k, q))
+                    if mode != 'hls' or not h: return self._send(404, b'{}')
+                return self._playlist(h[1] if p[2] == 'v.m3u8' else h[2])
+            if r == 'hlsp.m3u8':
+                u = g('u')
+                if not _gv_ok(u): return self._send(403, b'{}')
+                return self._playlist(u)
+            if r == 'hlss' and len(p) == 3 and re.fullmatch(r'seg\.[a-z0-9]{2,4}', p[2]): return self._seg(g('u'))
             return self._send(404, b'{}')
         except Exception as e:
             log('route', r, str(e)[:160]); return self._json({'err': str(e)[:160]}, 502)
+    def _playlist(self, u):
+        with urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'Mozilla/5.0'}), timeout=20) as r_:
+            body = _rewrite(r_.read(4 * 1024 * 1024).decode('utf-8', 'replace'), r_.geturl())
+        return self._send(200, body.encode(), 'application/vnd.apple.mpegurl')
+    def _seg(self, u):
+        if not _gv_ok(u): return self._send(403, b'{}')
+        h = {'User-Agent': 'Mozilla/5.0'}
+        if self.headers.get('Range'): h['Range'] = self.headers['Range']
+        try: r_ = urllib.request.urlopen(urllib.request.Request(u, headers=h), timeout=20)
+        except urllib.error.HTTPError as e: return self._send(e.code, b'')
+        with r_:
+            if not _gv_ok(r_.geturl()): return self._send(403, b'{}')
+            self.send_response(r_.status); self.send_header('Content-Type', r_.headers.get('Content-Type') or 'video/mp2t')
+            for k_ in ('Content-Length', 'Content-Range', 'Accept-Ranges'):
+                if r_.headers.get(k_): self.send_header(k_, r_.headers[k_])
+            self.end_headers()
+            try:
+                while True:
+                    b_ = r_.read(256 * 1024)
+                    if not b_: break
+                    self.wfile.write(b_)
+            except (ConnectionError, OSError): pass
     def _ytp(self, k, q, which):
         """Octets googlevideo par tranches de 10 Mo (Range compris : ffmpeg peut chercher)."""
         if not KEY.fullmatch(k): return self._send(400, b'{}')
@@ -222,10 +308,23 @@ class _Srv(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = os.name != 'nt'
 def _main_relay():
+    """Relais PROD du PC seulement (port 8899) : un banc (copie de relay.py sur un autre port) n'ouvre jamais 8897,
+    sinon il servirait Oracle à la place du vrai relais (vu le 08/12 00:05 : Temp\\rpl_banc). SAVTV_DELEGATE_SERVE=1/0 force."""
     v = os.environ.get('SAVTV_DELEGATE_SERVE')
     if v in ('0', '1'): return v == '1'
     m = sys.modules.get('__main__')
+    if getattr(B['R'], 'PORT', None) != 8899: return False
     return os.path.basename(getattr(m, '__file__', '') or '') in ('relay.py', 'cloud_serve.py') and sys.argv[1:2] == ['serve']
+def _serve_loop():
+    """Ouvre 127.0.0.1:LISTEN ; si le port est pris (ancien relais, banc), nouvel essai toutes les 30 s au lieu d'abandonner."""
+    n = 0
+    while not B.get('srv'):
+        try:
+            B['srv'] = _Srv(('127.0.0.1', LISTEN), PCH); log('serveur délégué 127.0.0.1:%d' % LISTEN)
+            B['srv'].serve_forever()
+        except OSError as e:
+            if n % 20 == 0: log('serveur délégué : port %d pris, nouvel essai dans 30 s' % LISTEN, e)
+            n += 1; time.sleep(30)
 def bind(relay):
     """Appelé par relay.py au chargement."""
     B['R'] = relay
@@ -237,8 +336,5 @@ def bind(relay):
         if Y:  # pré-chargements de ytv (rafraîchissement de fond) : par le PC, jamais depuis l'IP d'Oracle
             Y.prefetch = lambda vid: threading.Thread(target=_quiet, args=(_call, 'warm', {'id': vid, 'wait': 0}, 30), daemon=True).start() if on() else None
         log('Oracle', 'secret présent' if SECRET else 'SANS secret : YouTube masqué')
-    elif SECRET and _main_relay() and not B.get('srv') and (getattr(relay, 'PORT', 0) == 8899 or os.environ.get('SAVTV_DELEGATE_SERVE') == '1'):  # bancs : jamais de délégué
-        try:
-            B['srv'] = _Srv(('127.0.0.1', LISTEN), PCH)
-            threading.Thread(target=B['srv'].serve_forever, daemon=True).start(); log('serveur délégué 127.0.0.1:%d' % LISTEN)
-        except OSError as e: log('serveur délégué impossible', e)
+    elif SECRET and _main_relay() and not B.get('loop'):
+        B['loop'] = 1; threading.Thread(target=_serve_loop, daemon=True).start()

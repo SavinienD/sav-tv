@@ -66,7 +66,7 @@ function open(want,full){var dr=!!(want||full);if(!root)mk();S.on=true;S.pend=-1
  load(function(){if(!S.on)return;root.querySelector('.cnt').textContent=S.list.length+' chaînes · tape un numéro';if(!S.list.length){S.nolist=true;panel(false);var E=root.querySelector('.err');E.innerHTML='<b>Liste des chaînes injoignable</b>Le serveur Sav TV ne répond pas.<br><span class="f">Réessayer</span>';E.style.display='block';return}S.nolist=false;
   var i=byNum(want||+localStorage.getItem('chnum')||1);if(i<0)i=byNum(+localStorage.getItem('chnum')||1);play(i<0?0:i);panel(!dr);epgLoad();clearInterval(S.et);S.et=setInterval(epgLoad,300000);
   setTimeout(function(){var n=0;for(var q=0;q<rows.length;q++)if(rows[q].e.style.visibility=='visible'&&rows[q].nm.textContent)n++;tele('chn lignes_affichees='+n+' liste='+S.list.length+' epg='+Object.keys(S.epg).length)},3000)})}
-function close(){S.on=false;clearTimeout(S.zt);S.pend=-1;S.tok++;if(!root)return;root.style.display='none';var v=document.getElementById('v');try{v.pause()}catch(e){}v.removeAttribute('src');try{v.load()}catch(e){}}
+function close(){S.on=false;clearTimeout(S.zt);clearTimeout(S.nt);S.nb='';clearInterval(S.et);if(num)num.style.display='none';S.pend=-1;S.tok++;if(!root)return;root.style.display='none';var v=document.getElementById('v');try{v.pause()}catch(e){}v.removeAttribute('src');try{v.load()}catch(e){}}
 function key(e){var k=e.keyCode,BK=(k==10009||k==461||k==8||k==27);
  if(S.nolist&&!S.list.length){if(k==13){root.querySelector('.err').style.display='none';open()}else if(BK){e.preventDefault&&e.preventDefault();close();ATV.open()}return}
  if(S.err&&k==13&&!S.panel){play(S.cur+1);return}

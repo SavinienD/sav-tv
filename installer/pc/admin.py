@@ -9,7 +9,40 @@ STATUS = {'jellyfin': {'ok': False, 'etape': 'démarrage'}, 'start': time.time()
 SEEN = {}          # ip -> {first, last, ua, n}
 LOCAL = ('127.0.0.1', '::1', '::ffff:127.0.0.1')
 STATIC = {'.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-          '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.json': 'application/json'}
+          '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.json': 'application/json', '.pdf': 'application/pdf'}
+
+
+# Routes qui pilotent une télé (Samsung : SmartThings, touches, applis, veille) : seulement depuis une télé du réseau, jamais depuis le PC
+# lui-même (« Regarder sur ce PC » ne doit pas allumer/éteindre la télé du salon), et jamais en mode portable.
+TV_CONTROL = ('st', 'key', 'launch', 'sleep')
+PORTABLE_MSG = ('Mode découverte : Sav TV tourne ici sans installation, sans lien avec la télé. '
+                'La recherche et l\'installation sur une télé, les mises à jour et la veille se règlent dans le Sav TV installé.')
+
+
+def portable(): return bool(C.get('cfg', {}).get('portable'))
+
+
+_UPD = {}
+
+
+def portable_update():
+    """Mode découverte : état des mises à jour + vérification en LECTURE seule (manifest de la dernière Release publique),
+    sans savtv_update.setup() (qui créerait la tâche planifiée) et sans rien installer."""
+    import savtv_update as su
+    port = int(C['cfg']['port'])
+    u = _UPD.get('u')
+    if not u: u = _UPD['u'] = su.Updater(C['data'], C['home'], su.Service(C['home'], port), log=lambda *a: log('maj', *a), port=port)
+    if time.time() - u.state().get('last_check', 0) > 6 * 3600 and not _UPD.get('busy'):
+        _UPD['busy'] = 1
+
+        def peek():
+            try: u.latest()
+            except Exception as e: log('maj : vérification impossible', repr(e)[:200])
+            finally: _UPD['busy'] = 0
+        threading.Thread(target=peek, daemon=True).start()
+    st = su.status(u)
+    st['journal'] = ['Mode découverte : vérification seulement ; les mises à jour s\'installent dans le Sav TV installé.'] + (st.get('journal') or [])
+    return st
 
 
 def init(**k):
@@ -33,6 +66,7 @@ def ctx():
 def _start_plugins():
     """Extensions qui ont un start(ctx) (tâches de fond, ex. entretien des télés LG) : appelé une fois, 20 s après le démarrage."""
     time.sleep(20)
+    if portable(): log('mode portable : extensions sans tâche de fond'); return
     for p in plugins_info():
         try:
             mod = plugin(p['name'])
@@ -64,9 +98,10 @@ def jellyfin_boot():
 # ------------------------------------------------------------------ identité publique
 def identity():
     import discovery
-    ip = os.environ.get('SAVTV_HOST') or discovery.primary_ip()
+    ip = 'localhost' if portable() else (os.environ.get('SAVTV_HOST') or discovery.primary_ip())
     return {'app': 'savtv', 'name': 'Sav TV', 'pc': socket.gethostname(), 'version': C.get('version'), 'port': int(C['cfg']['port']),
-            'url': 'http://%s:%d/app/index.html' % (ip, int(C['cfg']['port'])), 'mdns': '%s.local' % (C['cfg'].get('mdns_name') or 'savtv')}
+            'url': 'http://%s:%d/app/index.html' % (ip, int(C['cfg']['port'])), 'mdns': '%s.local' % (C['cfg'].get('mdns_name') or 'savtv'),
+            'portable': portable()}
 
 
 # ------------------------------------------------------------------ dossiers (parcours côté serveur)
@@ -160,7 +195,7 @@ def status():
     return {'version': C.get('version'), 'pc': socket.gethostname(), 'ip': os.environ.get('SAVTV_HOST'), 'ips': ips, 'port': port,
             'url_tv': ident['url'], 'urls': ['http://%s:%d' % (i, port) for i in ips], 'mdns': ident['mdns'], 'mdns_stats': discovery.STATE['stats'],
             'uptime_s': int(time.time() - STATUS['start']), 'jellyfin': jf, 'tvs': tvs[:20], 'outils': _tool_versions(),
-            'plugins': plugins_info(), 'data': C['data']}
+            'plugins': plugins_info(), 'data': C['data'], 'portable': portable()}
 
 
 # ------------------------------------------------------------------ extensions
@@ -220,6 +255,9 @@ def route(h, method):
             s = SEEN.setdefault(ip, {'first': time.time(), 'n': 0}); s['last'] = time.time(); s['n'] = s.get('n', 0) + 1
             ua = h.headers.get('User-Agent') or ''
             if ua: s['ua'] = ua[:160]
+    seg0 = path.strip('/').split('/')[0]
+    if seg0 in TV_CONTROL and (portable() or ip in LOCAL):
+        _send(h, 403, {'err': PORTABLE_MSG if portable() else 'commande de télé refusée depuis le PC'}); return True
     if path == '/savtv.json': _send(h, 200, identity(), cors=True); return True
     if path == '/savtv.xml':
         import discovery
@@ -258,6 +296,9 @@ def api(method, parts, query, body, ip):
     import jfsetup
     p0 = parts[0] if parts else ''
     if p0 == 'status' and method == 'GET': return 200, status()
+    if portable():
+        if p0 in ('tv', 'update', 'power') and method == 'POST': return 403, {'err': PORTABLE_MSG}
+        if p0 == 'update' and method == 'GET': return 200, portable_update()
     if p0 == 'fs' and method == 'GET': return 200, fs_list(query.get('path', ''))
     if p0 == 'power':
         if method == 'GET': return 200, power_get()
@@ -284,6 +325,7 @@ def api(method, parts, query, body, ip):
                 if k in body: c[k] = body[k]
             C['save_cfg'](c); C['cfg'].update(c); return 200, {'ok': True}
     mod = plugin(p0)
+    if mod and portable() and hasattr(mod, '_ensure_daily'): mod._ensure_daily = lambda *a, **k: None   # pas d'entretien des télés LG
     if mod:
         return mod.handle({'method': method, 'parts': parts[1:], 'query': query, 'body': body, 'client': ip, 'ctx': ctx()})
     return 404, {'err': 'route inconnue'}
@@ -311,11 +353,15 @@ def make_handler(base):
     return PCHandler
 
 
+BIND = {'host': None}
+
+
 class PCServer(http.server.ThreadingHTTPServer):
     allow_reuse_address = False
     daemon_threads = True
 
     def __init__(self, addr, handler, *a, **k):
+        if BIND['host']: addr = (BIND['host'], addr[1])        # mode portable : jamais joignable depuis le réseau
         super().__init__(addr, make_handler(handler), *a, **k)
 
     def server_bind(self):
@@ -324,5 +370,6 @@ class PCServer(http.server.ThreadingHTTPServer):
         super().server_bind()
 
 
-def patch_http_server():
+def patch_http_server(host=None):
+    BIND['host'] = host
     http.server.ThreadingHTTPServer = PCServer

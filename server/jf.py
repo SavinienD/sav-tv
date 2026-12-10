@@ -9,7 +9,7 @@ jellyfin_key.json (non versionné) n'est jamais envoyé à la télé ; les URL d
   jf/sub/<id>/<ms>/<i>.json        sous-titres texte -> [[début, fin, texte], ...]
   jf/prog?ev=start|progress|stop&id=&ms=&ps=&pos=&pause=&m=   progression -> /Sessions/Playing
 Images : u=jf:<id>/<Primary|Backdrop|Thumb|Logo>/<tag> dans la route /img du relais (img_ok / img_bytes)."""
-import json, math, os, re, threading, time, urllib.error, urllib.parse, urllib.request
+import hashlib, hmac, json, math, os, re, sys, threading, time, urllib.error, urllib.parse, urllib.request
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CFGF = os.path.join(ROOT, 'jellyfin_key.json')
@@ -25,6 +25,7 @@ _CL = threading.Lock()   # _CACHE : partagé par les threads du relais
 HEX = re.compile(r'^[0-9a-f]{32}$')
 IMG_RE = re.compile(r'^jf:([0-9a-f]{32})/(Primary|Backdrop|Thumb|Logo)(?:/([0-9a-f]{1,40}))?$')
 VPATH = re.compile(r'^([0-9a-f]{32}|[0-9a-f-]{36})/(master\.m3u8|main\.m3u8|stream\.(?:mp4|m4v)|hls1/main/-?\d{1,6}\.(?:ts|mp4))$')
+TOKQ = re.compile(r'(?i)(^|[?&])tok=[^&\s#]*&?')   # jeton de l'appli (mode serveur public) : jamais transmis à Jellyfin
 KEYQ = re.compile(r'(?i)(^|[?&])(api_?key|ApiKey)=[^&\s#]*&?')   # ^ : clé en tête d'une chaîne de requête sans « ? » (TranscodingUrl, proxy)
 LANGS = {'fre': 'Français', 'fra': 'Français', 'fr': 'Français', 'eng': 'Anglais', 'en': 'Anglais', 'spa': 'Espagnol', 'ger': 'Allemand', 'deu': 'Allemand', 'ita': 'Italien', 'jpn': 'Japonais', 'por': 'Portugais'}
 PROFILE = {
@@ -194,6 +195,24 @@ def _subs(ms):
     return L
 
 
+def _lgeq(a, b):
+    """Même langue (codes ISO 639-1/639-2 mélangés : fre/fra/fr, eng/en, ger/deu/de...)."""
+    N = {'fre': 'fr', 'fra': 'fr', 'eng': 'en', 'spa': 'es', 'ger': 'de', 'deu': 'de', 'ita': 'it', 'jpn': 'ja', 'por': 'pt', 'dut': 'nl', 'nld': 'nl', 'chi': 'zh', 'zho': 'zh', 'kor': 'ko', 'rus': 'ru', 'ara': 'ar'}
+    a = (a or '').lower(); b = (b or '').lower()
+    return bool(a and b) and N.get(a, a) == N.get(b, b)
+
+
+def _auds(ms):
+    """Pistes audio pour le panneau « Audio et sous-titres » du lecteur (lecteur.js)."""
+    L = []
+    for s in ms.get('MediaStreams', []):
+        if s.get('Type') != 'Audio': continue
+        lg = (s.get('Language') or '').lower(); ch = s.get('Channels') or 2
+        L.append({'i': s['Index'], 'lg': lg, 'l': LANGS.get(lg, s.get('DisplayTitle') or lg or 'Inconnue'), 'ch': {1: 'Mono', 2: 'Stéréo', 6: '5.1', 8: '7.1'}.get(ch, '%d canaux' % ch),
+                  't': (s.get('Title') or '')[:40], 'def': bool(s.get('IsDefault'))})
+    return L
+
+
 def item(iid):
     u = uid(); x = jget('/Items/%s?userId=%s&Fields=%s,People,Studios,Taglines' % (iid, u, FIELDS))
     d = card(x)
@@ -218,7 +237,7 @@ def episodes(sid, season=None):
     return _items(q)
 
 
-def play(iid, t=0, sub='fr', hls=False):
+def play(iid, t=0, sub='fr', hls=False, aud=''):
     """Décision de lecture pour Tizen 3.0 : directe si compatible, sinon HLS transcodé H.264 + AAC <= 1080p."""
     u = uid(); c = cfg()
     body = {'DeviceProfile': PROFILE, 'MaxStreamingBitrate': 20000000, 'StartTimeTicks': int(t * 1e7), 'EnableDirectPlay': not hls, 'EnableDirectStream': not hls,
@@ -227,6 +246,15 @@ def play(iid, t=0, sub='fr', hls=False):
     ms = pi['MediaSources'][0]; subs = _subs(ms)
     a = [s for s in ms.get('MediaStreams', []) if s.get('Type') == 'Audio']
     alang = ((next((s for s in a if s.get('IsDefault')), a[0] if a else {}) or {}).get('Language') or '').lower()
+    auds = _auds(ms); adef = next((s['i'] for s in auds if s['def']), auds[0]['i'] if auds else None); ai = None
+    if re.fullmatch(r'\d{1,3}', aud or ''): ai = next((s['i'] for s in auds if str(s['i']) == aud), None)
+    elif re.fullmatch(r'[a-z]{2,3}', aud or ''): ai = next((s['i'] for s in auds if _lgeq(s['lg'], aud)), None)
+    aforce = ai is not None and ai != adef   # autre piste que celle par défaut : lecture directe impossible (MP4 statique) -> flux HLS
+    if aforce:
+        alang = next(s['lg'] for s in auds if s['i'] == ai)
+        body.update({'AudioStreamIndex': ai, 'EnableDirectPlay': False})
+        pi = jpost('/Items/%s/PlaybackInfo?userId=%s' % (iid, u), body); ms = pi['MediaSources'][0]
+    else: ai = adef
     pick = None
     if sub == 'fr':
         fr = [s for s in subs if s['lg'] in ('fre', 'fra', 'fr')]
@@ -235,12 +263,15 @@ def play(iid, t=0, sub='fr', hls=False):
         pick = fr[0] if fr else None
     elif sub not in ('none', '', None):
         pick = next((s for s in subs if str(s['i']) == str(sub)), None)
+        if pick is None and re.fullmatch(r'[a-z]{2,3}', sub):   # langue préférée (ex. eng) choisie dans le lecteur
+            L_ = sorted([s for s in subs if _lgeq(s['lg'], sub) and not s['forced']], key=lambda s: (not s['txt'], 'SME' in s['l']))
+            pick = L_[0] if L_ else None
     burn = bool(pick and not pick['txt'])
     if burn:  # sous-titres image (PGS...) : incrustés par Jellyfin -> transcodage obligatoire
         body.update({'SubtitleStreamIndex': pick['i'], 'EnableDirectPlay': False, 'EnableDirectStream': False})
         pi = jpost('/Items/%s/PlaybackInfo?userId=%s' % (iid, u), body); ms = pi['MediaSources'][0]
     psid = pi.get('PlaySessionId'); dev = c.get('device_id', 'savtv-relais')
-    if ms.get('SupportsDirectPlay') and not hls and not burn:
+    if ms.get('SupportsDirectPlay') and not hls and not burn and not aforce:
         url = 'jf/v/%s/stream.%s?Static=true&MediaSourceId=%s&DeviceId=%s&PlaySessionId=%s&Tag=%s' % (iid, 'mp4', ms['Id'], dev, psid, ms.get('ETag') or '')
         meth = 'DirectPlay'
     else:
@@ -251,7 +282,7 @@ def play(iid, t=0, sub='fr', hls=False):
         url = 'jf/v/%s/master.m3u8?%s' % (m.group(1).replace('-', ''), q)
         meth = 'Transcode'
     out = {'id': iid, 'url': url, 'm': meth, 'ps': psid, 'ms': ms['Id'], 'dur': int((ms.get('RunTimeTicks') or 0) / 1e7), 't': int(t),
-           'subs': subs, 'sub': pick['i'] if pick else -1, 'burn': burn, 'alang': alang}
+           'subs': subs, 'sub': pick['i'] if pick else -1, 'burn': burn, 'alang': alang, 'auds': auds, 'aud': ai}
     if pick and pick['txt']: out['subu'] = 'jf/sub/%s/%s/%d.json' % (iid, ms['Id'], pick['i'])
     log('play', iid, meth, 'sub', out['sub'], 'burn' if burn else '', 't', int(t))
     return out
@@ -315,10 +346,33 @@ def img_bytes(u):
 
 
 # ---------- proxy des flux ----------
+def _tok_ok(h, query):
+    """Jeton reçu en ?tok= s'il est EXACTEMENT celui du relais (mode jeton), encodé pour une URL ; sinon ''."""
+    t = (urllib.parse.parse_qs(query or '').get('tok') or [''])[0]
+    if not t: return ''
+    g = getattr(getattr(type(h), 'do_GET', None), '__globals__', None) or vars(sys.modules.get(type(h).__module__) or sys)  # espace du relais (même importé sans nom)
+    app = g.get('APP_TOKEN', '') or os.environ.get('SAVTV_TOKEN', '')
+    if not app or not hmac.compare_digest(hashlib.sha256(t.encode()).digest(), hashlib.sha256(app.encode()).digest()): return ''
+    return urllib.parse.quote(t, safe='')
+
+
+def _addtok(txt, t):
+    """Ajoute tok= à chaque URI d'une playlist HLS (lignes d'URL et attributs URI=\"...\") : la télé ne l'envoie pas d'elle-même."""
+    if not t: return txt
+    one = lambda u: u + ('&' if '?' in u else '?') + 'tok=' + t
+    out = []
+    for l in txt.splitlines():
+        s = l.strip()
+        if s and not s.startswith('#'): l = one(s)
+        elif s.startswith('#') and 'URI="' in s: l = re.sub(r'URI="([^"]*)"', lambda m_: 'URI="%s"' % one(m_.group(1)), l)
+        out.append(l)
+    return '\n'.join(out) + '\n'
+
+
 def proxy(h, rest, query):
     m = VPATH.match(rest)
     if not m: return h.send(404)
-    q = KEYQ.sub(r'\1', query or '').rstrip('&?')
+    q = TOKQ.sub(r'\1', KEYQ.sub(r'\1', query or '')).rstrip('&?')
     hd = {}
     if h.headers.get('Range'): hd['Range'] = h.headers['Range']
     try: r = _req('/videos/%s/%s%s' % (m.group(1), m.group(2), ('?' + q) if q else ''), user=True, timeout=120, hdrs=hd)
@@ -328,7 +382,7 @@ def proxy(h, rest, query):
         code = getattr(r, 'status', None) or r.code
         ct = r.headers.get('Content-Type') or 'application/octet-stream'
         if rest.endswith('.m3u8'):
-            b = KEYQ.sub(r'\1', r.read().decode('utf-8', 'replace')).encode()
+            b = _addtok(KEYQ.sub(r'\1', r.read().decode('utf-8', 'replace')), _tok_ok(h, query)).encode()
             return h.send(code, b, 'application/vnd.apple.mpegurl')
         h.send_response(code)
         for k in ('Content-Type', 'Content-Length', 'Content-Range', 'Accept-Ranges', 'Last-Modified', 'ETag'):
@@ -377,7 +431,7 @@ def handle(h, p):
         if len(p) == 2 and p[0] == 'play' and p[1].endswith('.json') and HEX.match(p[1][:-5]):
             t = float(qs.get('t', ['0'])[0] or 0); sub = qs.get('sub', ['fr'])[0][:6]
             if not math.isfinite(t): return _json(h, {'ok': 0, 'err': 't invalide'}, 400)
-            r = play(p[1][:-5], max(0, t), sub, qs.get('hls', ['0'])[0] == '1'); log('lecture demandée par', h.client_address[0]); return _json(h, r)
+            r = play(p[1][:-5], max(0, t), sub, qs.get('hls', ['0'])[0] == '1', qs.get('aud', [''])[0][:3]); log('lecture demandée par', h.client_address[0]); return _json(h, r)
         if len(p) == 4 and p[0] == 'sub' and HEX.match(p[1]) and HEX.match(p[2]) and re.fullmatch(r'\d{1,3}\.json', p[3]):
             return _json(h, cached('sub' + '/'.join(p[1:]), 3600, lambda: subs_json(p[1], p[2], int(p[3][:-5]))))
         if p == ['prog']: return _json(h, prog(qs))

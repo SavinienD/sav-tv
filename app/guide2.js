@@ -115,7 +115,7 @@ function fit(){var p=S.fp,z=S.vt0+VM*60;if(!p)return false;var o=S.vt0;
 function minV(){return f30(now())-MINV}
 function moveV(d){var i=Math.max(0,Math.min(S.list.length-1,S.r+d));if(i==S.r)return;S.r=i;if(S.r<S.top)S.top=S.r;if(S.r>S.top+NV-1)S.top=S.r-NV+1;pick(S.ft);layout(false)}
 function shiftV(t){S.vt0=Math.min(Math.max(minV(),t),f30(now())+30*3600);S.ft=S.vt0;drawRuler();pick(S.ft);layout(true);need(S.vt0,S.vt0+(VM+60)*60,function(){if(S.on){pick(S.ft);layout(true)}})}
-function moveH(d){var c=chAt(S.r),L=progsOf(c.num),p=S.fp,i,q=null;
+function moveH(d){var c=chAt(S.r);if(!c)return;var L=progsOf(c.num),p=S.fp,i,q=null;
  if(!p){if(d<0&&S.vt0<=minV())return;shiftV(S.vt0+d*3600);return}
  for(i=0;i<L.length;i++)if(L[i][0]==p[0]){q=L[i+d]||null;break}
  if(q&&d<0&&q[1]<=minV())q=null;

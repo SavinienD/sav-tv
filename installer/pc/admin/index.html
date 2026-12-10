@@ -6,17 +6,27 @@
 <header>
   <img class="logo" src="logo256.png" alt="">
   <div class="ttl"><h1>Sav TV</h1><div class="sub">Le serveur de la télé, sur ce PC</div></div>
+  <button class="watch" id="btnwatch" title="Ouvrir l'appli de la télé dans une fenêtre de ce PC">▶ Regarder sur ce PC</button>
+  <a class="guide" href="guide.pdf" target="_blank" title="Le guide en une page, à imprimer et garder près de la télé">Guide à imprimer</a>
   <div id="pill" class="pill wait"><span class="dot"></span><span id="pilltxt">Connexion…</span></div>
 </header>
 <main>
+  <section class="card banner" id="portable" hidden>
+    <h2>Mode découverte</h2>
+    <p>Sav TV tourne ici <b>sans installation</b> : rien n'est modifié sur ce PC et la télé du salon n'est pas reliée à cette fenêtre.
+    Vous pouvez tout essayer : <b>▶ Regarder sur ce PC</b> (l'appli de la télé, au clavier), ajouter un dossier de vidéos, relier un compte Twitch ou YouTube.
+    Fermer la fenêtre arrête tout.</p>
+  </section>
   <section class="card hero">
-    <h2>Sur la télé</h2>
-    <p class="big">Ouvrez <b>Sav TV</b> sur la télé. Si elle demande l'adresse du PC, tapez :</p>
+    <h2 id="tvtitle">Sur la télé</h2>
+    <p class="big" id="tvintro">Ouvrez <b>Sav TV</b> sur la télé. Si elle demande l'adresse du PC, tapez :</p>
     <div class="addr" id="addr">…</div>
     <p class="muted" id="addr2"></p>
-    <p class="muted small">Le PC doit rester allumé : Sav TV démarre tout seul avec Windows et empêche la mise en veille pendant que la télé l'utilise.</p>
+    <p class="muted small" id="awake">Le PC doit rester allumé : Sav TV démarre tout seul avec Windows et empêche la mise en veille pendant que la télé l'utilise.</p>
     <div class="row" id="power" hidden><span class="muted small" id="powertxt"></span><button class="ghost" id="btnpower">Ne jamais mettre le PC en veille (sur secteur)</button></div>
-    <h3>Télés qui utilisent Sav TV</h3>
+    <div class="row watchrow"><button id="btnwatch2">▶ Regarder Sav TV sur ce PC</button>
+      <span class="muted small">Flèches du clavier pour se déplacer, <b>Entrée</b> = OK, <b>Retour arrière</b> = RETOUR, <b>0-9</b> = numéro de chaîne, <b>F11</b> = plein écran.</span></div>
+    <h3 id="tvseenh">Télés qui utilisent Sav TV</h3>
     <ul class="list" id="tvseen"><li class="muted">Aucune pour l'instant.</li></ul>
   </section>
 

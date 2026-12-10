@@ -13,13 +13,16 @@ SRC_RELAIS = os.environ.get('SAVTV_SRC_RELAIS', os.path.join(os.path.dirname(HER
 SRC_APP = os.environ.get('SAVTV_SRC_APP', os.path.join(os.path.dirname(HERE), 'tv-iptv'))
 SRC_TVSETUP = os.environ.get('SAVTV_SRC_TVSETUP', os.path.join(os.path.dirname(HERE), 'savtv-tvsetup'))          # dossier qui contient savtv_tvsetup/, tools/adb/, build/*.apk
 SRC_BRANDING = os.environ.get('SAVTV_BRANDING', os.path.join(os.path.dirname(HERE), 'savtv-repo', 'branding'))    # logo_neutre.png, picto_neutre.png
+GUIDE_PDF = os.environ.get('SAVTV_GUIDE', os.path.join(os.path.expanduser('~'), 'Documents', 'tele_samsung', 'savtv_pc', 'guide_parents_public.pdf'))  # version PUBLIQUE (logo neutre)
+GUIDE_PERSO = os.path.join(os.path.dirname(GUIDE_PDF), 'guide_parents.pdf')            # version avec le portrait : ne doit jamais partir
 JELLYFIN_DIR = os.environ.get('SAVTV_JELLYFIN_DIR', os.path.join(CACHE, 'jellyfin'))       # dossier « jellyfin » du zip officiel Windows
 DENO_EXE = os.environ.get('SAVTV_DENO_EXE', os.path.join(CACHE, 'deno.exe'))
 ISCC = os.environ.get('SAVTV_ISCC', os.path.join(os.environ.get('LOCALAPPDATA', ''), 'Programs', 'InnoSetup6', 'ISCC.exe'))
 PY_EMBED = 'python-3.12.10-embed-amd64.zip'
-RUNTIME_ID = 'R1'      # à changer quand le runtime change (Python, paquets, Jellyfin) : savtv_update relance alors l'installeur complet
+RUNTIME_ID = 'R2'      # à changer quand le runtime change (Python, paquets, Jellyfin) : savtv_update relance alors l'installeur complet
 PACKAGES = ['yt-dlp[default]', 'yt-dlp-ejs', 'streamlink', 'pillow', 'websocket-client', 'requests',
-            'cryptography', 'paramiko==3.5.1', 'pynacl', 'bcrypt']          # paramiko 3.5 : les vieilles LG n'acceptent que ssh-rsa
+            'cryptography', 'paramiko==3.5.1', 'pynacl', 'bcrypt',          # paramiko 3.5 : les vieilles LG n'acceptent que ssh-rsa
+            'pywebview']                                                     # fenêtre native WebView2 (proxy_tools : roue construite dans cache/wheels)
 
 # ---- relais : ce qui part chez les gens
 RELAIS_SKIP_DIRS = {'out', 'imgcache', '__pycache__', '_srch_tmp', 'logs', '.cache', 'tests'}
@@ -74,7 +77,8 @@ def stage_runtime():
         os.makedirs(py, exist_ok=True); zipfile.ZipFile(os.path.join(CACHE, PY_EMBED)).extractall(py)
         open(os.path.join(py, 'python312._pth'), 'w').write('python312.zip\n.\nLib\\site-packages\nimport site\n')
         subprocess.run([os.path.join(py, 'python.exe'), os.path.join(CACHE, 'get-pip.py'), '--no-warn-script-location'], check=True, stdin=subprocess.DEVNULL)
-    subprocess.run([os.path.join(py, 'python.exe'), '-m', 'pip', 'install', '-q', '--disable-pip-version-check', '--no-warn-script-location'] + PACKAGES,
+    subprocess.run([os.path.join(py, 'python.exe'), '-m', 'pip', 'install', '-q', '--disable-pip-version-check', '--no-warn-script-location',
+                    '--find-links', os.path.join(CACHE, 'wheels')] + PACKAGES,
                    check=True, stdin=subprocess.DEVNULL)
     shutil.rmtree(os.path.join(py, 'Scripts'), ignore_errors=True)   # lanceurs pip liés au chemin de construction : on passe par python -m / bin\
     for root, dirs, files in os.walk(py):                 # pas de caches compilés de la machine de construction
@@ -89,7 +93,7 @@ def stage_runtime():
 
 
 def stage_brand():
-    r"""Logo de Sav TV partout : branding/logo_couple.png (Savinien et Oriane), sinon le logo neutre."""
+    r"""Logo NEUTRE partout (aucun visage dans ce qui est publié). Le logo perso n'arrive que par %ProgramData%\SavTV\branding_local\."""
     from PIL import Image
     shutil.rmtree(BRAND, ignore_errors=True); os.makedirs(BRAND)
     couple = os.path.isfile(os.path.join(SRC_BRANDING, 'logo_couple.png'))
@@ -116,6 +120,8 @@ def stage_data(version):
     copytree_filtered(os.path.join(HERE, 'pc'), os.path.join(DATA, 'pc'), {'__pycache__', 'pkg'}, lambda rel, f: not f.endswith(('.pyc', '.tmp')))
     open(os.path.join(DATA, 'pc', 'version.txt'), 'w').write(version + '\n')
     open(os.path.join(DATA, 'pc', 'runtime.txt'), 'w').write(RUNTIME_ID + '\n')
+    if os.path.isfile(GUIDE_PDF): shutil.copy2(GUIDE_PDF, os.path.join(DATA, 'pc', 'admin', 'guide.pdf')); log('guide', os.path.basename(GUIDE_PDF), sha256(GUIDE_PDF)[:12])
+    else: log('ATTENTION : guide parents absent (%s)' % GUIDE_PDF)
     # module « installer Sav TV sur la télé » (savtv_tvdeploy) + adb + APK public
     n = copytree_filtered(os.path.join(SRC_TVSETUP, 'savtv_tvsetup'), os.path.join(DATA, 'pc', 'tvdeploy', 'savtv_tvsetup'), TVSETUP_SKIP_DIRS,
                           lambda rel, f: not f.endswith(('.pyc', '.tmp', '.log')) and f != 'protected.json')
@@ -189,11 +195,12 @@ def secret_values():
 
 
 def perso_images():
-    """Empreintes des images perso : aucune ne doit être dans le paquet (sauf si le logo du couple est le logo officiel)."""
+    """Empreintes des images perso (logo du couple) : aucune ne doit être dans le paquet."""
     out = set()
-    if os.path.isfile(os.path.join(SRC_BRANDING, 'logo_couple.png')): return out
+    if os.path.isfile(os.path.join(SRC_BRANDING, 'logo_couple.png')): return out   # logo du couple = logo officiel
     for p in (() if os.environ.get('SAVTV_SOURCES_NEUTRES') else (os.path.join(SRC_APP, 'icon.png'), os.path.join(SRC_APP, 'assets', 'logo_source.png'), os.path.join(SRC_APP, 'assets', 'splash_logo.jpg'))):   # CI : sources déjà neutres
         if os.path.isfile(p): out.add(sha256(p))
+    if os.path.isfile(GUIDE_PERSO): out.add(sha256(GUIDE_PERSO))
     bl = os.path.join(HERE, 'branding_local')
     for dp, dn, fn in os.walk(bl):
         for f in fn: out.add(sha256(os.path.join(dp, f)))
@@ -208,7 +215,7 @@ def secret_scan():
         for dp, dn, fn in os.walk(root):
             for f in fn:
                 p = os.path.join(dp, f); rel = os.path.relpath(p, STAGE)
-                if f.lower().endswith(('.png', '.jpg', '.jpeg', '.ico', '.bmp')) and sha256(p) in imgs: hits.append((rel, 'IMAGE PERSO')); continue
+                if f.lower().endswith(('.png', '.jpg', '.jpeg', '.ico', '.bmp', '.pdf')) and sha256(p) in imgs: hits.append((rel, 'IMAGE PERSO')); continue
                 if os.path.getsize(p) > 5_000_000: continue
                 s = open(p, 'rb').read().decode('utf-8', 'ignore')
                 for v in vals:

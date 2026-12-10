@@ -449,6 +449,8 @@ try:
 except Exception as e_: RMT = None; log('remote absent', e_)
 try: import jf as JFM  # Jellyfin (routes /jf/..., images jf: dans /img)
 except Exception as e_: JFM = None; log('jf absent', e_)
+try: import dl as DLM  # Telechargements Radarr/Sonarr (routes /dl/...)
+except Exception as e_: DLM = None; log('dl absent', e_)
 try:
     import search as SRCHM  # recherche unifiée : /search?q=&s=local|tw|yt|mus|jw|all, /search/suggest (jeton : token_ok comme partout)
     SRCHM.bind(sys.modules[__name__])
@@ -607,7 +609,7 @@ def yt_prefetch(keys):
     def one(k):
         try: YTU[k] = (time.time(),) + _yt_resolve(k, False)
         except Exception as e: log('yt prefetch', k, str(e)[:120])
-    with cf.ThreadPoolExecutor(4) as ex: list(ex.map(one, todo))
+    with cf.ThreadPoolExecutor(1) as ex: list(ex.map(one, todo))  # antibot (antibot_hooks) : ytv sérialise, pas de rafale
     if todo: log('yt prefetch', len(todo), 'résolues')
 def yt_warm():
     try:
@@ -622,7 +624,9 @@ def yt_urls(login):
 def _yt_resolve(login, now=True):
     if ytv:
         try: return ytv.relay_resolve(login, MUS['q'].get(login, ''), now)
-        except Exception as e: log('ytv resolve', login, str(e)[:120])
+        except Exception as e:
+            log('ytv resolve', login, str(e)[:120])
+            if not now: raise  # antibot (antibot_hooks) : pas de 2e yt-dlp en pré-chargement
     if login.startswith('y_'): src = 'https://www.youtube.com/watch?v=' + bytes.fromhex(login[2:]).decode()
     else: src = 'ytsearch1:' + MUS['q'].get(login, '') + ' clip officiel'
     r = subprocess.run([YTDLP, '-g', '-f', 'bv*[vcodec^=avc1][height<=1080]+ba[ext=m4a]/b[ext=mp4]', src], capture_output=True, text=True, timeout=90,
@@ -634,6 +638,14 @@ def _yt_resolve(login, now=True):
 try:
     import ytv; ytv.bind(YTU=YTU, log=log, music=music_json)
 except Exception as e_: ytv = None; log('ytv absent', e_)
+try:
+    import delegue as DLG  # YouTube sur Oracle : lecture par le relais du PC (tunnel SSH), sinon YouTube/Musique masqués ; serveur délégué 127.0.0.1 sur le PC
+    DLG.bind(sys.modules[__name__])
+except Exception as e_: DLG = None; log('delegue absent', e_)
+try:
+    import replay as RPLM  # replay Arte / france.tv : /replay/home.json, item.json, start, hls/... (voir replay.py)
+    RPLM.bind(sys.modules[__name__])
+except Exception as e_: RPLM = None; log('replay absent', e_)
 try:
     import delegue as DLG  # YouTube sur Oracle : lecture par le relais du PC (tunnel SSH), sinon YouTube/Musique masqués ; serveur délégué 127.0.0.1 sur le PC
     DLG.bind(sys.modules[__name__])
@@ -684,6 +696,7 @@ class H(BaseHTTPRequestHandler):
         p = self.path.split('?')[0].strip('/').split('/')
         if not token_ok(self, '/'.join(p)): return self.send(401, b'jeton requis')
         if p and p[0] == 'foyer' and FOY: return FOY.handle_post(self, p[1:])
+        if p and p[0] == 'dl' and DLM: return DLM.handle_post(self, p[1:])
         return self.send(404)
     def do_GET(self):
         p = self.path.split('?')[0].strip('/').split('/')
@@ -744,9 +757,11 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, open(fp, 'rb').read(), ct)
         if p and p[0] == 'search': return SRCHM.handle(self, p[1:]) if SRCHM else self.send(404)
         if p and p[0] == 'jf': return JFM.handle(self, p[1:]) if JFM else self.send(404)
+        if p and p[0] == 'dl': return DLM.handle(self, p[1:]) if DLM else self.send(404)
         if p and p[0] == 'guide2': return G2M.handle(self, p[1:]) if G2M else self.send(404)
         if p and p[0] == 'foyer': return FOY.handle(self, p[1:]) if FOY else self.send(404)
         if p and p[0] == 'yt' and ytv: return ytv.handle(self, p[1:])
+        if p and p[0] == 'replay': return RPLM.handle(self, p[1:]) if RPLM else self.send(404)
         if p and p[0] == 'films':
             qs = urllib.parse.parse_qs(self.path.split('?', 1)[1] if '?' in self.path else '')
             try:

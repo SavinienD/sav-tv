@@ -129,6 +129,36 @@ def tvs_actives(sec=60):
     return [k for k, v in G['tv'].items() if now - v['vu'] < sec]
 
 
+_TVN = {}
+def _tv_nom(ip):
+    """Nom de la télé (Samsung : API 8001), mis en cache 1 h ; vide si inconnu."""
+    if not ip or ip.startswith('127.'): return 'Ce PC' if ip else ''
+    c = _TVN.get(ip)
+    if c and time.time() - c[1] < 3600: return c[0]
+    n = ''
+    try:
+        import urllib.request
+        d = json.loads(urllib.request.urlopen('http://%s:8001/api/v2/' % ip, timeout=1.2).read()).get('device') or {}
+        n = re.sub(r'^\[TV\]\s*', '', d.get('name') or d.get('modelName') or '')[:40]
+    except Exception: pass
+    _TVN[ip] = (n, time.time()); return n
+
+
+def _plat(ua):
+    for k, v in (('Tizen', 'Samsung'), ('Web0S', 'LG'), ('WebOS', 'LG'), ('Android', 'Android TV'), ('Windows', 'PC Windows'), ('Macintosh', 'Mac')):
+        if k in (ua or ''): return v
+    return 'Navigateur'
+
+
+def pc_tvs():
+    now = time.time(); noms = _load().get('noms') or {}
+    with LK: L = [(k, dict(v)) for k, v in G['tv'].items() if now - v.get('vu', 0) < 120]
+    out = [{'id': k, 'ip': v.get('ip', ''), 'plat': _plat(v.get('ua')), 'tv': _tv_nom(v.get('ip', '')), 'nom': noms.get(k, ''),
+            'ecoute': now - v.get('vu', 0) < 45, 'code': _code_pour(k)['c']} for k, v in L]
+    out.sort(key=lambda x: (x['ip'], x['id']))
+    return out
+
+
 def push(cmd, tv='*'):
     with G['cv']:
         G['seq'] += 1
@@ -139,7 +169,7 @@ def push(cmd, tv='*'):
 
 
 def poll(tvid, since, ip, wait=True):
-    with LK: G['tv'][tvid] = {'vu': time.time(), 'ip': ip}
+    with LK: G['tv'].setdefault(tvid, {}).update(vu=time.time(), ip=ip)
     end = time.time() + (WAIT if wait else 0)
     lp = 1 if time.time() - G.get('actif', 0) < ACTIF else 0
     with G['cv']:
@@ -401,10 +431,27 @@ def handle(h, p):
         if p == ['qr.svg']: return h.send(200, qr_svg(url(h)), 'image/svg+xml')
         if p == ['info.json']: return _json(h, {'url': url(h), 'tel': len(_load()['tel']), 'tvs': len(tvs_actives())})
         if p == ['pc.js']: return h.send(200, PC_JS.encode(), 'application/javascript; charset=utf-8')
+        if p[:1] == ['pc']:   # appli Windows « Films & séries » sur CE PC : choisit la Sav TV (télé + appli) qui reçoit les ordres
+            if not (ip.startswith('127.') and h.headers.get('X-SavTV-PC') == '1'): return h.send(404)
+            if p == ['pc', 'tvs']: return _json(h, {'ok': 1, 'tvs': pc_tvs()})
+            tvid = a('tv')
+            if not TVID.fullmatch(tvid): return _json(h, {'ok': 0, 'err': 'id'}, 400)
+            ecoute = G['tv'].get(tvid, {}).get('vu', 0) > time.time() - 45
+            if p == ['pc', 'cmd']:
+                G['actif'] = time.time(); s = push(_clean_cmd(json.loads(a('c', '{}') or '{}')), tvid)
+                return _json(h, {'ok': 1, 's': s, 'tv': ecoute})
+            if p == ['pc', 'montrer']:   # la télé affiche son code : on voit laquelle c'est
+                G['actif'] = time.time(); c = _code_pour(tvid); push({'t': 'code', 'v': c['c'], 'ttl': 20}, tvid)
+                return _json(h, {'ok': 1, 'code': c['c'], 'tv': ecoute})
+            if p == ['pc', 'nommer']:
+                with LK: d = _load(); d.setdefault('noms', {})[tvid] = re.sub(r'[\x00-\x1f<>]', '', a('nom'))[:40]; _save(d)
+                return _json(h, {'ok': 1})
+            return h.send(404)
         if p[:1] == ['tv']:
             tvid = a('id')
             if not TVID.fullmatch(tvid): return _json(h, {'ok': 0, 'err': 'id'}, 400)
             if p == ['tv', 'poll']:
+                with LK: G['tv'].setdefault(tvid, {'vu': time.time(), 'ip': ip})['ua'] = (h.headers.get('User-Agent') or '')[:200]
                 try: s = int(a('s', '0'))
                 except ValueError: s = 0
                 return _json(h, poll(tvid, s, ip, a('w') == '1'))

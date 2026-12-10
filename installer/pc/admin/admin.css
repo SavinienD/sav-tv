@@ -34,3 +34,8 @@ footer{color:var(--mut);font-size:12px;text-align:center}
 select{background:var(--card2);color:var(--txt);border:1px solid #33333f;border-radius:9px;padding:7px 9px;font:inherit;margin:0 6px}
 #toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#2c2c3a;padding:12px 20px;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.5);z-index:20}
 [hidden]{display:none!important}
+.guide{color:var(--txt);text-decoration:none;font-size:13px;font-weight:600;padding:7px 14px;border-radius:99px;background:var(--card2)}.guide:hover{filter:brightness(1.2)}
+.watch{background:var(--acc);color:#fff;border:0;border-radius:99px;padding:7px 16px;font-size:13px}
+.banner{border-color:#3a3a12;background:linear-gradient(180deg,#24230f,#17171f)}.banner h2{color:var(--warn)}.banner p{margin:4px 0 0}
+.watchrow{margin:14px 0 4px}
+.pnote{color:var(--warn)!important;margin:2px 0 8px}

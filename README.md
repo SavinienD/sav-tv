@@ -49,6 +49,10 @@ Le bouton **« Mettre à jour »** (carte « Mises à jour » de la page du PC) 
 - [Dépannage](docs/depannage.md) : la télé ne trouve pas le PC, PC éteint, mise à jour ratée, appli disparue d'une télé LG.
 - [Vie privée](docs/vie-privee.md) : ce qui reste sur le PC, ce qui sort sur Internet.
 
+## Mode d'emploi complet
+
+De l'installation aux téléchargements et au lecteur : [docs/procedure.md](docs/procedure.md).
+
 ## Logo personnel
 
 Le logo de Sav TV est la photo de Savinien et Oriane (`branding/logo_couple.png`, décliné par `python tools/brand.py`). Pour un autre logo chez vous, posez les fichiers dans `C:\ProgramData\SavTV\branding_local\` (même arborescence, par exemple `tv-iptv\icon.png`) : ils sont recopiés après chaque mise à jour.

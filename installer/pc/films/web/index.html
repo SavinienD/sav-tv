@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<title>Sav TV — Films & séries</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="/favicon.ico">
+<link rel="stylesheet" href="/web/app.css">
+</head><body>
+<header id="top">
+ <div class="brand" id="home-link" title="Accueil"><div class="lg" style="background:none;padding:0;overflow:hidden"><img src="/web/logo.png" alt="" style="width:100%;height:100%;object-fit:cover;display:block"></div>sav.tv <small>Films & séries</small></div>
+ <nav class="tabs" id="tabs">
+  <button data-go="accueil">Accueil</button><button data-go="films">Films</button><button data-go="series">Séries</button>
+  <button data-go="liste">Ma liste</button><button data-go="videotheque">Ma vidéothèque</button><button data-go="activite">Activité<span class="bdg hide" id="jobs-n">0</span></button>
+ </nav>
+ <div class="qwrap"><div class="qbox" id="qbox"><svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7.5"/><path d="m20.5 20.5-4.2-4.2"/></svg>
+  <input id="q" type="text" placeholder="Rechercher un film, une série, un acteur…" autocomplete="off" spellcheck="false"><kbd>Ctrl K</kbd>
+  <button class="x" id="qx" title="Effacer"><svg class="ico" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+  <div id="drop"></div></div>
+ <div class="right">
+  <button class="tvchip" id="tvchip" title="Télé"><i></i><span>Télé…</span></button>
+  <button class="btn a" id="add-btn"><svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Ajouter un film</button>
+  <button class="btn ic" id="set-btn" title="Réglages"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+ </div>
+</header>
+<main id="main"></main>
+<div id="veil"></div><aside id="panel" aria-hidden="true"></aside>
+<div class="modal" id="modal"><div class="mbox" id="mbox"></div></div>
+<div id="dropall"><div><svg class="ico" viewBox="0 0 24 24"><path d="M12 15V3m0 0L7.5 7.5M12 3l4.5 4.5"/><path d="M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4"/></svg><b>Dépose ton film ici</b><small>Il sera copié dans ta vidéothèque et apparaîtra sur la télé</small></div></div>
+<div id="toasts"></div>
+<input type="file" id="file-in" class="hide" accept="video/*,.mkv,.avi,.mov,.m4v,.wmv,.ts,.m2ts,.webm,.mpg,.mpeg,.flv,.ogv">
+<script src="/web/app.js"></script>
+</body></html>

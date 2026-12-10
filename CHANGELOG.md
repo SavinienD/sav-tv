@@ -1,5 +1,13 @@
 # Journal des versions
 
+## 1.9.4
+
+- Nouveau lecteur façon Netflix sur la télé : titre en haut, barre et boutons, audio et sous-titres (taille, fond), luminosité, vitesse, épisode suivant, liste des épisodes, avance rapide.
+- Nouvelle appli Windows « Sav TV — Films & séries » (raccourcis Bureau et menu Démarrer) : catalogue, fiches, « Lire sur la télé ».
+- Choix de la télé à l'ouverture : toutes les Sav TV ouvertes sont listées, même plusieurs sur la même télé (« Montrer » affiche leur code).
+- Téléchargements (avec Radarr, Sonarr, Prowlarr et qBittorrent) : un épisode, une saison ou toute la série, en VF ou en VO ; gestionnaire avec pause, reprise et suppression vérifiée sur le disque.
+- Mode d'emploi complet : docs/procedure.md.
+
 ## 1.9.3
 
 - Le logo de Sav TV redevient la photo de Savinien et Oriane, sur les télés, l'installeur et la page du PC.

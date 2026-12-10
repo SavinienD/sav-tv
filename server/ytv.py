@@ -85,7 +85,7 @@ def _http(u, data=None, headers=None, timeout=15):
         if st >= 400: raise urllib.error.HTTPError(u, st, r.reason, r.headers, None)
         return b
 def _cfg():
-    if time.time() - CFG['t'] < 6 * 3600 and CFG['vd']: return CFG
+    if time.time() - CFG['t'] < 2 * 3600 and CFG['vd']: return CFG
     try:
         s = _http('https://www.youtube.com/sw.js_data').decode('utf-8', 'replace')
         m = re.search(r'"(2\.\d{8}\.\d\d\.\d\d)"', s); v = re.search(r'"(Cg[A-Za-z0-9_%=-]{20,})"', s)
@@ -429,13 +429,31 @@ class _Q:
     def debug(self, m): pass
     info = warning = debug
     def error(self, m): log('yt-dlp', str(m)[:200])
+# ---------- garde-fou « Sign in to confirm you're not a bot » ----------
+# 08/12 03:33 : 76 pré-chargements d'un coup (relay.yt_warm, 4 fils) -> YouTube a demandé une vérification anti-robot sur ~50 % des
+# appels du client tv_samsung (le repli 'slow' passait). Remède : pré-chargements espacés (1 toutes les 4 s, 10 s pendant une alerte),
+# visitor_data renouvelé, et pendant 30 min après une alerte les pré-chargements passent seulement par 'slow'. La lecture n'attend jamais.
+BOT = {'until': 0.0, 'n': 0, 'last': 0.0}; PACEL = threading.Lock()
+def _pace_pre():
+    with PACEL:
+        gap = 10.0 if time.time() < BOT['until'] else 4.0
+        w = BOT['last'] + gap - time.time()
+        if w > 0: time.sleep(w)
+        BOT['last'] = time.time()
+def _bot_check(e, name):
+    if not re.search(r"not a bot|Sign in to confirm|HTTP Error 429|Too Many Requests", str(e)): return
+    first = time.time() >= BOT['until']
+    BOT['until'] = time.time() + 1800; BOT['n'] += 1; CFG['t'] = 0  # visitor_data neuf au prochain client
+    for k in ('play', 'pre'): YD.pop(k, None)
+    if first: log('alerte anti-robot YouTube (client %s) : pré-chargements espacés et sans tv_samsung pendant 30 min' % name)
 def _ydl(name):
+    if name in YD and YD[name + '_vd'] != _cfg()['vd']: YD.pop(name, None)  # visitor_data renouvelé -> client neuf
     if name not in YD:
         import yt_dlp
         _patch_jsc()
         o = {'format': FMT, 'quiet': True, 'no_warnings': True, 'logger': _Q(), 'noplaylist': True, 'skip_download': True, 'socket_timeout': 15}
         if name != 'slow': o['extractor_args'] = {'youtube': {'player_client': ['tv_samsung'], 'player_skip': ['webpage', 'initial_data'], 'visitor_data': [_cfg()['vd']]}}
-        YD[name] = yt_dlp.YoutubeDL(o)
+        YD[name] = yt_dlp.YoutubeDL(o); YD[name + '_vd'] = _cfg()['vd']
     return YD[name]
 PEND = {}  # vid -> Event (résolution en cours : on la rejoint au lieu d'en lancer une 2e)
 YTU_MAX = 400  # URL de lecture gardées dans relay.YTU (≈ 2 Ko chacune) : périmées (> 3 h) puis les plus anciennes retirées
@@ -462,14 +480,16 @@ def resolve(vid, who='play'):
     ev = PEND[vid] = threading.Event()
     try:
         t0 = time.time(); info = None
-        for name in (who, 'slow'):
+        order = (who, 'slow') if (who == 'play' or time.time() >= BOT['until']) else ('slow',)
+        for name in order:
             try:
+                if who != 'play': _pace_pre()
                 with YDL[name]:
                     if name == 'slow': YD.pop('slow', None)
                     info = _ydl(name).extract_info('https://www.youtube.com/watch?v=' + vid, download=False)
                 if info: break
             except Exception as e:
-                log('resolve', vid, name, str(e)[:160]); YD.pop(name, None)
+                log('resolve', vid, name, str(e)[:160]); YD.pop(name, None); _bot_check(e, name)
         if not info: raise RuntimeError('vidéo illisible')
         rf = info.get('requested_formats') or [info]
         lang = next((f.get('language') for f in rf if f.get('language')), None) or info.get('language') or ''
@@ -718,4 +738,5 @@ def bind(**kw):
         if B['bg']: threading.Thread(target=refresher, daemon=True).start()
         else: db_load(); B['dbm'] = os.path.getmtime(CACHEF) if os.path.exists(CACHEF) else 0
         threading.Thread(target=pre_worker, daemon=True).start()
-        log('ytv prêt', 'rafraîchissement de fond' if B['bg'] else 'sans fond (banc)')
+        import sys
+        if sys.argv[1:] != ['ensure']: log('ytv prêt', 'rafraîchissement de fond' if B['bg'] else 'sans fond (banc)')

@@ -84,7 +84,7 @@ function base(k){
  return {hdr:h,rows:R}}
 function nomPays(c){var L=PAYS||[];for(var i=0;i<L.length;i++)if(L[i].c==c)return L[i].nom;return c||'—'}
 function pick(title,L,cur,fn){S.stack.push({hdr:'<h3>'+esc(title)+'</h3>',rows:L.map(function(x){return {t:x.nom,btn:1,on:x.c==cur,e:x.c==cur?'✓':'',go:function(){S.stack.pop();S.i=0;fn(x.c);draw()}}})});S.i=0;for(var i=0;i<L.length;i++)if(L[i].c==cur)S.i=i;S.zone='panel';draw()}
-function search(kind,v){if(!v)return;var vw={hdr:'<h3>Recherche…</h3>« '+esc(v)+' »',rows:[]};S.stack=[vw];S.i=0;S.zone='panel';draw();
+function search(kind,v){if(!v)return;var vw={hdr:'<h3>Recherche…</h3>« '+esc(v)+' »',rows:[{t:'Annuler la recherche',btn:1,go:function(){S.stack=[];S.i=0;S.top=0;draw()}}]};  /* focus visible pendant l'attente */S.stack=[vw];S.i=0;S.zone='panel';draw();
  J(kind+'/cherche?'+q({q:v}),function(ok,L){if(S.stack[0]!==vw)return;if(!ok||!L||!L.length){vw.hdr='<h3>Aucun résultat</h3>« '+esc(v)+' »'+(ok?'':' · '+esc(L&&L.err||''));vw.rows=[{t:'Nouvelle recherche',btn:1,go:function(){ask(kind=='tw'?'Rechercher une chaîne Twitch':'Rechercher une chaîne YouTube',v,function(w){search(kind,w)})}}];draw();return}
   vw.hdr='<h3>Résultats</h3>« '+esc(v)+' » · OK pour ajouter';
   vw.rows=L.map(function(x){var sub=kind=='yt'?[x.pseudo,x.abonnes].filter(function(a){return a}).join(' · '):((x.abonnes!=null?nfmt(x.abonnes)+' abonnés':'')+(x.live?' · EN DIRECT':''));
@@ -94,8 +94,8 @@ function search(kind,v){if(!v)return;var vw={hdr:'<h3>Recherche…</h3>« '+esc(
 /* ---------- Twitch : code d'appareil ---------- */
 function stopPoll(){clearInterval(S.poll);S.poll=null}
 function twConnect(){toast('Demande d\'un code à Twitch…');J('tw/code',function(ok,r){if(!ok||!r.code){toast(r.err||'Twitch ne répond pas',3000);return}
- S.code={code:r.code,msg:'En attente de la validation… (code valable '+Math.ceil(r.expire_s/60)+' min)'};S.i=0;draw();stopPoll();
- S.poll=setInterval(function(){J('tw/etat',function(ok,e){if(!ok||!S.code)return;
+ S.code={until:Date.now()+(+r.expire_s||900)*1000+10000,ko:0,code:r.code,msg:'En attente de la validation… (code valable '+Math.ceil(r.expire_s/60)+' min)'};S.i=0;draw();stopPoll();
+ S.poll=setInterval(function(){var C=S.code;if(!C){stopPoll();return}if(Date.now()>C.until){stopPoll();S.code=null;if(S.on)draw();return}if(C.busy)return;C.busy=1;J('tw/etat',function(ok,e){C.busy=0;if(S.code!==C)return;if(!ok){if(++C.ko>=12){stopPoll();S.code=null;toast('Le PC Sav TV ne répond pas',3000);if(S.on)draw()}return}C.ko=0;
   if(e.etat=='ok'){stopPoll();S.code=null;toast('Twitch connecté'+(e.compte?' : '+esc(e.compte.nom||e.compte.login):''),3000);load(draw);setTimeout(function(){load(draw)},4000)}
   else if(e.etat=='expire'||e.etat=='refuse'||e.etat=='aucun'){stopPoll();S.code=null;toast(e.etat=='refuse'?'Connexion refusée sur Twitch':'Le code n\'est plus valable : recommence',3000);draw()}  /* aucun = code perdu (relais redémarré) */
   else{S.code.msg='En attente de la validation… (code valable encore '+Math.ceil(e.expire_s/60)+' min)';var st=document.getElementById('foyst');if(st)st.textContent=S.code.msg}})},5000)})}
@@ -103,7 +103,7 @@ function twConnect(){toast('Demande d\'un code à Twitch…');J('tw/code',functi
 function ask(label,val,fn){S.inp={fn:fn};draw();inpEl.querySelector('.l').textContent=label;var i=inpEl.querySelector('input');i.value=val||'';inpEl.style.display='block';setTimeout(function(){try{i.focus()}catch(e){}},50)}
 function endAsk(ok){if(!S.inp)return;var fn=S.inp.fn,i=inpEl.querySelector('input'),v=i.value.replace(/^\s+|\s+$/g,'');S.inp=null;inpEl.style.display='none';try{i.blur()}catch(e){}if(ok&&v)fn(v);else draw()}
 /* ---------- dessin ---------- */
-function draw(){if(!root)return;var P=S.P;root.querySelector('.ttl small').textContent=P&&P.foyer?P.foyer:'Comptes et goûts de la maison';
+function draw(){if(!root)return;var P=S.P;if(S.zone=='panel'&&!P&&!S.stack.length)S.zone='menu';  /* profil pas (encore) chargé : focus sur le menu */root.querySelector('.ttl small').textContent=P&&P.foyer?P.foyer:'Comptes et goûts de la maison';
  menuEl.innerHTML=SECS.map(function(s,i){var c='mi'+(i==S.m?' sel':'')+(S.zone=='menu'&&i==S.m&&!S.inp?' f':'');var ico=(s.ic=='twitch'&&window.BRAND&&BRAND.twitch)?brandSvg('twitch',44):ic(s.ic,44);return '<div class="'+c+'"><div class="ic">'+ico+'</div>'+esc(s.t)+'</div>'}).join('');
  var v=view(),R=v.rows;hdrEl.innerHTML=v.hdr;if(S.i>=R.length)S.i=Math.max(0,R.length-1);
  var avail=880-hdrEl.offsetHeight-28-36;VIS=Math.max(2,Math.floor(avail/ROWH));

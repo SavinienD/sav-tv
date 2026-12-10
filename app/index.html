@@ -22,12 +22,15 @@ window.addEventListener('load',function(){send0()});function send0(){try{var x=n
 <script src="films.js"></script>
 <script src="mus.js"></script>
 <script src="jf.js"></script>
+<script src="lecteur.js"></script>
+<script src="dl.js"></script>
 <script src="chn.js"></script>
 <script src="sys.js"></script>
 <script src="foyer.js"></script>
 <script src="atv.js"></script>
 <script src="search2.js"></script>
 <script src="ytv.js"></script>
+<script src="replay.js"></script>
 <script src="aide.js"></script>
 <script src="guide2.js"></script>
 <script src="keys.js"></script>
@@ -39,7 +42,7 @@ window.addEventListener('load',function(){send0()});function send0(){try{var x=n
 /* Touches optionnelles (Tizen détecté) */
 try{['ChannelUp','ChannelDown','0','1','2','3','4','5','6','7','8','9','MediaPlayPause'].forEach(function(k){tizen.tvinputdevice.registerKey(k)})}catch(e){}
 window.SAVIPTV=function(){CHN.open()};
-document.addEventListener('keydown',function(e){if(window.GUIDE2&&GUIDE2.on){GUIDE2.key(e);return}if(window.FOYER&&FOYER.on){FOYER.key(e);return}if(window.SRCH&&SRCH.on){SRCH.key(e);return}if(window.JF&&JF.on){JF.key(e);return}if(window.MUS&&MUS.on){MUS.key(e);return}if(window.AIDE&&AIDE.on){AIDE.key(e);return}if(ATV.on){ATV.key(e);return}if(FLM.on){FLM.key(e);return}if(CHN.on){CHN.key(e);return}if(TWA.on){TWA.key(e);return}if(SYS.on){SYS.key(e);return}ATV.open()});
+document.addEventListener('keydown',function(e){if(window.GUIDE2&&GUIDE2.on){GUIDE2.key(e);return}if(window.FOYER&&FOYER.on){FOYER.key(e);return}if(window.RPL&&RPL.on){RPL.key(e);return}if(window.SRCH&&SRCH.on){SRCH.key(e);return}if(window.DL&&DL.on){DL.key(e);return}if(window.JF&&JF.on){JF.key(e);return}if(window.MUS&&MUS.on){MUS.key(e);return}if(window.AIDE&&AIDE.on){AIDE.key(e);return}if(ATV.on){ATV.key(e);return}if(FLM.on){FLM.key(e);return}if(CHN.on){CHN.key(e);return}if(TWA.on){TWA.key(e);return}if(SYS.on){SYS.key(e);return}ATV.open()});
 /* L'accueil historique (SYS) devient l'accueil Apple TV ; SYS garde les réglages. */
 SYS.open=function(){SYS.close();ATV.open()};try{SYS.preload&&SYS.preload()}catch(e){}
 if(UI.RL.indexOf('__SAVTV_SERVER__')>=0){(function(){/* paquet non personnalisé : demander l'adresse du serveur */

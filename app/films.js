@@ -24,7 +24,7 @@ function mk(){css();root=UI.el('div','scr');root.id='flm';document.body.appendCh
  S.rshelf=new UI.Shelf(sr.querySelector('.res'),{top:0});osd=UI.el('div','');osd.id='fosd';document.body.appendChild(osd)}
 function pos(id){var v=+localStorage.getItem('pos_'+id)||0;if(!v&&S.jf&&S.jf.rows)S.jf.rows.forEach(function(r){r.items.forEach(function(x){if(x.id==id&&x.pos)v=x.pos})});return v}
 function I(t,icon,fn){return {t:t,icon:icon,fn:fn}}
-function rows(){var R=[],top=[I('Où regarder ?','search',openSearch),I('Arte en direct','tv',function(){play({id:'arte',t:'Arte en direct',live:true})})];
+function rows(){var R=[],top=[I('Où regarder ?','search',openSearch),I('Arte en direct','tv',function(){play({id:'arte',t:'Arte en direct',live:true})}),I('Télécharger','download',function(){closeAll&&closeAll();if(window.DL)DL.open()})];
  
  R.push({kind:'tile',t:'Films',n:'gratuits et légaux',items:top});
  var rep=[];S.pluto.forEach(function(r){r.items.forEach(function(x){var p=pos(x.id);if(p>60&&x.min&&p<x.min*60-120&&rep.indexOf(x)<0)rep.push(x)})});

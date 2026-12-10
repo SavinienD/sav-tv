@@ -1,5 +1,11 @@
 # Journal des versions
 
+## 1.9.6
+
+- Connexion à son compte YouTube, comme l'appli YouTube officielle des télés (code à saisir sur youtube.com/activate) : accueil recommandé, abonnements, historique, À regarder plus tard, « J'aime », playlists, reprise là où on s'était arrêté.
+- YouTube Music connecté : accueil personnalisé, bibliothèque (mix dont Ma Supermix, playlists, titres « J'aime », albums, artistes).
+- La connexion reste sur le PC (jamais sur la télé) ; « Se déconnecter » dans l'onglet du compte.
+
 ## 1.9.5
 
 - YouTube Music complet : recherche, artistes, albums, mix, file de lecture qui continue toute seule ; onglet « YouTube » sur l'accueil et carte « YouTube sans pub ».

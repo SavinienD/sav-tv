@@ -32,7 +32,7 @@ def it(ep, body, retry=1):
         raise
 walk, tx, memo = Y.walk, Y.tx, Y.memo
 VID = re.compile(r'[A-Za-z0-9_-]{11}'); UCID = re.compile(r'UC[A-Za-z0-9_-]{22}'); ALB = re.compile(r'MPREb_[A-Za-z0-9_-]{5,40}')
-PLID = re.compile(r'(VL)?(PL|OLAK5uy_|RD|LM|UU|FL|OL|VM)[A-Za-z0-9_-]{2,80}')
+PLID = re.compile(r'(VL)?((PL|OLAK5uy_|RD|LM|UU|FL|OL|VM)[A-Za-z0-9_-]{2,80}|LM)')  # LM = titres « J'aime » du compte (ytc.py)
 TYPES = {'Titre': 't', 'Song': 't', 'Vidéo': 'v', 'Video': 'v', 'Album': 'al', 'Single': 'al', 'EP': 'al', 'Artiste': 'ar', 'Artist': 'ar', 'Playlist': 'pl'}
 
 def img(thumbs, size=544):
@@ -169,6 +169,10 @@ def home():
                 if s['items']: rows.append({'t': s['t'], 'items': s['items'][:30]})
         except Exception as e: Y.log('ytm moods', e)
         return {'t': int(time.time()), 'rows': rows}
+    try:  # compte YouTube connecté (ytc.py) : accueil YouTube Music perso (cache, jamais plus de 1,5 s), sinon celui-ci
+        import ytc
+        if ytc.connected(): return ytc.music_home(lambda: memo(('m', 'home'), 3 * 3600, f))
+    except Exception as e: Y.log('ytc mhome', str(e)[:120])
     return memo(('m', 'home'), 3 * 3600, f)
 LABEL = {'t': 'Titres', 'ar': 'Artistes', 'al': 'Albums', 'pl': 'Playlists', 'v': 'Clips'}
 def search(q):
@@ -237,6 +241,10 @@ def album(bid):
     return memo(('m', 'al', bid), 6 * 3600, f)
 def playlist(pid):
     bid = pid if pid.startswith('VL') else 'VL' + pid
+    try:  # playlist du compte (privée, « J'aime », mix perso) : lue avec le compte (ytc.py)
+        import ytc
+        if ytc.is_priv(pid): return ytc.music_playlist(pid)
+    except Exception as e: Y.log('ytc mpl', pid, str(e)[:120])
     def f():
         if pid.startswith('RD'): return radio('', pid)
         r = it('browse', {'browseId': bid})
@@ -256,6 +264,10 @@ def playlist(pid):
         return {'head': head, 'tracks': T[:150], 'list': bid[2:]}
     return memo(('m', 'pl', pid), 3 * 3600, f)
 def radio(v='', lst='', c=''):
+    try:  # mix perso (Mon mix RDMM, Supermix RDTMAK…) : avec le compte (ytc.py)
+        import ytc
+        if lst and ytc.is_priv(lst): return ytc.music_radio(v, lst, c)
+    except Exception as e: Y.log('ytc radio', lst, str(e)[:120])
     def f():
         body = {'continuation': c} if c else {'enablePersistentPlaylistPanel': True, 'isAudioOnly': True, 'tunerSettingValue': 'AUTOMIX_SETTING_NORMAL'}
         if not c:

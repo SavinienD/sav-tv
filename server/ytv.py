@@ -699,6 +699,8 @@ def handle(h, p):
     q = _q(h); g = lambda k, d='': (q.get(k) or [d])[0]
     try:
         r = p[0] if p else ''
+        if r == 'a':  # compte YouTube (ytc.py) : connexion par code, rangées perso, historique
+            import ytc; return ytc.handle(h, p[1:])
         if r == 'm':  # YouTube Music (ytm.py)
             import ytm; return ytm.handle(h, p[1:])
         if r == 'home.json': return _j(h, home())

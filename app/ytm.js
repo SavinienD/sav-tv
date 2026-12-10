@@ -122,14 +122,14 @@ function pageRows(){var p=S.page,d=p&&p.d,R=[];if(!d)return R;
  B.forEach(function(a){a.info=I2});R.push({t:hd.t||p.t,items:B});
  if(TA.length)R.push({t:'Titres'+(TA.length>T.length?' · '+(TA.length-T.length)+' réservés à Premium':''),items:TA.map(function(x,n){var i=it(x,K+' · '+(hd.t||p.t));i.n=n+1;i.list=T;return i})});
  return R}
-function rowsFor(v){return v=='home'?homeRows():v=='hist'?histRows():v=='page'?pageRows():[]}
+function rowsFor(v){var xr=window.YTC&&YTC.mrows(v);if(xr)return xr;return v=='home'?homeRows():v=='hist'?histRows():v=='page'?pageRows():[]}
 function render(keep){if(S.view=='search')return;if(keep)savePos();setRows(rowsFor(S.view),posKey())}
 function show(v,noPush){if(S.view!='search'&&S.rows.length)savePos();if(v!='page')S.tabView=v;
  for(var i=0;i<TABS.length;i++)if(TABS[i].k==S.tabView)S.tab=i;S.view=v;
  if(v=='search'){S.zone='search';S.sz='kb';root.className='srch';drawTabs();srDraw();return}
- S.zone='rows';render();if(v=='home'&&!S.home)loadHome()}
+ S.zone='rows';render();if(v=='home'&&!S.home)loadHome();if(window.YTC)YTC.mshown(v)}
 function loadHome(){ld.textContent='Chargement…';getJ('yt/m/home.json',function(d){if(!d){if(!S.home){ld.textContent='YouTube Music injoignable — réessai…';setTimeout(function(){if(S.on&&!S.home)loadHome()},6000)}return}
- var first=!S.home;S.home=d;if(S.on&&S.view=='home'){render(!first);if(first&&S.R[0]){for(var i=0;i<S.rows[0].items.length;i++)if(S.rows[0].items[i].kind!='act'){S.R[0].c=i;break}layout()}}},45000)}
+ var first=!S.home;S.home=d;if(d.pend&&window.YTC)YTC.mretry();if(S.on&&S.view=='home'){render(!first);if(first&&S.R[0]){for(var i=0;i<S.rows[0].items.length;i++)if(S.rows[0].items[i].kind!='act'){S.R[0].c=i;break}layout()}}},45000)}
 /* pages : artiste (ar), album (al), playlist (pl), mix (rd), humeur (mood) */
 function openPage(x){if(S.view!='search'&&S.rows.length)savePos();S.stack.push({view:S.view,page:S.page});
  var k=x.k=='mood'?'mood':x.k;S.page={k:k,id:x.id,t:x.t,d:null};S.view='page';S.zone='rows';S.rows=[];page.innerHTML='';ld.style.display='block';ld.textContent='Chargement de « '+(x.t||'')+' »…';
@@ -278,7 +278,7 @@ function key(e){var k=e.keyCode,BK=(k==10009||k==461||k==8||k==27);if(BK&&e.prev
  else if(BK){if(S.view=='page'){back();return}if(S.r>0){S.r=0;layout()}else if(S.view!='home'){show('home',true)}else leave()}}
 function leave(){close();if(window.ATV)ATV.open()}
 function open(view){if(!root)mk();S.on=true;root.style.display='block';UI.showTop(false);if(!P.on){try{var v=V();v.pause();v.removeAttribute('src');v.load()}catch(e){}}
- S.stack=[];S.page=null;show(view||'home',true);if(!S.home)loadHome()}
+ if(window.YTC)YTC.mopen();S.stack=[];S.page=null;show(view||'home',true);if(!S.home)loadHome()}
 function close(){if(P.on)stopPlay();S.on=false;P.vis=false;if(root)root.style.display='none';if(pl)pl.style.display='none'}
 var GL={};try{['ColorF0Red','ColorF1Green','ColorF2Yellow','ColorF3Blue','Source','Tools','Menu','Info','Guide','ChannelList','ChannelUp','ChannelDown','E-Manual'].forEach(function(n){try{var g=tizen.tvinputdevice.getKey(n);if(g)GL[g.code]=1}catch(e){}})}catch(e){}
 try{['MediaPlay','MediaPause','MediaPlayPause','MediaStop','MediaFastForward','MediaRewind','MediaTrackNext','MediaTrackPrevious'].forEach(function(n){try{tizen.tvinputdevice.registerKey(n)}catch(e){}})}catch(e){}
@@ -286,4 +286,4 @@ document.addEventListener('keydown',function(e){if(!S.on||GL[e.keyCode])return;e
 /* un autre écran s'ouvre -> YouTube Music se ferme (enveloppe posée au chargement puis après 'load' pour les scripts chargés après ytm.js) */
 function wrapAll(){['ATV','CHN','FLM','TWA','SYS','JF','YTV','MUS','SRCH','GUIDE2','FOYER','RPL','AIDE'].forEach(function(n){var O=window[n];if(!O)return;['open','openSet','play','openDet'].forEach(function(m){var f=O[m];if(typeof f!='function'||f.__ytm)return;var g=function(){if(S.on)close();return f.apply(O,arguments)};g.__ytm=1;O[m]=g})})}
 wrapAll();window.addEventListener('load',function(){setTimeout(wrapAll,0)});
-return {open:open,close:close,key:key,playList:playList,radio:radioFrom,get on(){return S.on},S:S,P:function(){return P},jump:function(t){if(P.on)startCur(t)}}})();
+return {X:function(){return {S:S,TABS:TABS,it:it,act:act,render:render,show:show,drawTabs:drawTabs,loadHome:loadHome}},open:open,close:close,key:key,playList:playList,radio:radioFrom,get on(){return S.on},S:S,P:function(){return P},jump:function(t){if(P.on)startCur(t)}}})();

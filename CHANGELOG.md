@@ -1,5 +1,9 @@
 # Journal des versions
 
+## 1.9.10
+
+- Sur un PC sans Radarr ni Sonarr, « Télécharger » explique que les téléchargements ne sont pas installés sur ce PC (au lieu de « introuvable dans Sonarr »).
+
 ## 1.9.9
 
 - Une seule appli : le raccourci « Sav TV » (Bureau et menu Démarrer) ouvre directement films, séries, téléchargements et télé. Les réglages du serveur sont dans sa roue dentée (« Ouvrir les réglages du serveur ») et dans le menu Démarrer (« Sav TV — Réglages »). L'ancien raccourci « Sav TV — Films & séries » est retiré.

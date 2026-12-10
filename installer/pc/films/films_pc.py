@@ -409,6 +409,9 @@ def _dl_job(q):
         log('dl job', repr(e)[:300]); _dl_note('« %s » : %s' % (t, str(e)[:160] or 'erreur'), 'err')
 
 def dl_add2(q):
+    k = _dl_keys()
+    if not (k.get('radarr') if q.get('type') == 'movie' else k.get('sonarr')):
+        return {'ok': 0, 'err': "Les téléchargements ne sont pas installés sur ce PC : il faut Radarr, Sonarr, Prowlarr et qBittorrent (voir le mode d'emploi, section 6). Le catalogue et « Lire sur la télé » marchent quand même."}
     if q.get('type') not in ('movie', 'serie') or not str(q.get('tmdb') or '').isdigit(): return {'ok': 0, 'err': 'titre inconnu'}
     if q.get('lang') not in ('vf', 'vo', 'any'): q['lang'] = 'any'
     if q.get('type') == 'serie' and q.get('scope') not in ('serie', 'saison', 'episode'): return {'ok': 0, 'err': 'choix inconnu'}

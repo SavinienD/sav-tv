@@ -1,5 +1,9 @@
 # Journal des versions
 
+## 1.9.14
+
+- Mises à jour : elles n'échouent plus quand l'appli Films & séries est ouverte pendant l'installation (le dossier de l'appli restait vide et Sav TV ne démarrait plus).
+
 ## 1.9.13
 
 - Mises à jour : Sav TV vérifie toutes les heures (au lieu d'une fois par jour) et réessaie 15 min plus tard si Internet ne répond pas. Il n'installe jamais pendant un film, une vidéo YouTube ou un live Twitch : il attend la fin.

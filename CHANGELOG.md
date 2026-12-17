@@ -1,5 +1,9 @@
 # Journal des versions
 
+## 1.9.15
+
+- Films & séries : bouton « Supprimer de la vidéothèque » dans la fiche d'un film ou d'une série de Ma vidéothèque. Le fichier est effacé du PC, le titre disparaît de la télé et il n'est pas retéléchargé tout seul.
+
 ## 1.9.14
 
 - Mises à jour : elles n'échouent plus quand l'appli Films & séries est ouverte pendant l'installation (le dossier de l'appli restait vide et Sav TV ne démarrait plus).

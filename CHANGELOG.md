@@ -1,5 +1,13 @@
 # Journal des versions
 
+## 1.9.13
+
+- Mises à jour : Sav TV vérifie toutes les heures (au lieu d'une fois par jour) et réessaie 15 min plus tard si Internet ne répond pas. Il n'installe jamais pendant un film, une vidéo YouTube ou un live Twitch : il attend la fin.
+- Sur la télé, l'appli se recharge toute seule après une mise à jour, dès qu'on revient sur les menus (jamais pendant une lecture).
+- Films gratuits (Arte, france.tv, YouTube, Internet Archive) : la fiche montre chaque étape (recherche, préparation, téléchargement avec %, vitesse et temps restant, ajout à la vidéothèque) et des erreurs claires.
+- Sur la télé, une rangée « Téléchargements en cours » apparaît tout de suite ; on peut regarder le film pendant qu'il se télécharge, puis la lecture continue dans Ma vidéothèque.
+- Nouveau raccourci « Installer Sav TV sur une télé » (Bureau et menu Démarrer) : il ouvre la carte télé et cherche les télés tout seul. Version console : « Installer Sav TV sur une télé.cmd » dans le dossier de Sav TV.
+
 ## 1.9.12
 
 - Téléchargements : qBittorrent ne peut plus bloquer Sav TV (« adresse IP bannie »). L'accès local se fait sans mot de passe, et la chaîne se répare toute seule si ça arrive quand même ; « Réparer » remet tout au vert.

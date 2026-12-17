@@ -1,5 +1,9 @@
 # Journal des versions
 
+## 1.9.17
+
+- Sous-titres réglables comme sur Netflix (Réglages › Sous-titres, ou pendant la lecture dans « Audio et sous-titres ») : taille, couleur du texte (blanc, jaune, cyan, vert, rose), fond (aucun, ombré, noir opaque), police grasse, et 4 préréglages dont « Jaune sur noir ». Valable pour les films, séries et YouTube ; le choix est gardé même après une réinstallation.
+
 ## 1.9.16
 
 - Après une mise à jour, les télés Android installées reçoivent bien la nouvelle appli (la remise à niveau des télés ne se lançait pas sur un PC installé).

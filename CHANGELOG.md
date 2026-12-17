@@ -1,5 +1,9 @@
 # Journal des versions
 
+## 1.9.16
+
+- Après une mise à jour, les télés Android installées reçoivent bien la nouvelle appli (la remise à niveau des télés ne se lançait pas sur un PC installé).
+
 ## 1.9.15
 
 - Films & séries : bouton « Supprimer de la vidéothèque » dans la fiche d'un film ou d'une série de Ma vidéothèque. Le fichier est effacé du PC, le titre disparaît de la télé et il n'est pas retéléchargé tout seul.

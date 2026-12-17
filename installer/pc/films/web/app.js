@@ -414,6 +414,22 @@ function drawFiche() {
  $$('#panel img[loading]').forEach(i => i.addEventListener('error', () => i.remove(), {once: true}));
  wireStrips(panel);
 }
+function libDel(d) {
+ const W = d.where || {}; if (!W.jf) return;
+ modal(`<div class="mbox"><button class="mx" data-close>${ic('x')}</button><h2>Supprimer « ${esc(d.t)} » ?</h2>
+  <p>${d.ty === 't' ? 'Tous les épisodes sont effacés' : 'Le fichier est effacé'} de ce PC et ${d.ty === 't' ? 'la série disparaît' : 'le film disparaît'} de la télé. Il ne sera pas retéléchargé tout seul.</p>
+  <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px"><button class="btn" data-close>Annuler</button><button class="btn big" id="ld-go" style="background:#e5484d;color:#fff">${ic('trash')}Supprimer</button></div></div>`);
+ $('#ld-go').onclick = async () => {
+  const b = $('#ld-go'); b.disabled = true; b.textContent = 'Suppression…';
+  let r;
+  try { r = await (await fetch('/api/lib/supprimer', {method: 'POST', headers: {'X-SavTV': '1', 'Content-Type': 'application/json'}, body: JSON.stringify({jid: W.jf.jid, id: d.id, ty: d.ty})})).json(); }
+  catch (e) { r = {err: "L'appli ne répond plus"}; }
+  if (!r || !r.ok) { b.disabled = false; b.innerHTML = ic('trash') + 'Supprimer'; toast((r && r.err) || 'Suppression impossible', 'err'); return; }
+  closeModal(); toast(`« ${esc(d.t)} » supprimé de la vidéothèque`, 'ok');
+  W.jf = null; drawFicheButtons(); const lb = $('#f-lib'); if (lb) drawLibBox(d);
+  if ($('#lb-sub')) drawLib();
+ };
+}
 function drawFicheButtons() {
  const d = S.fiche && S.fiche.d; if (!d) return;
  const W = d.where || {}, inl = !!S.LI[d.id], free = W.free || [], B = [];
@@ -422,11 +438,12 @@ function drawFicheButtons() {
  B.push(`<button class="btn big ${inl ? 'g' : (W.jf || free.length ? '' : 'a')}" data-a="liste" title="${inl ? 'Retirer de Ma liste' : 'Ajoute ce titre à « Ma liste » sur la télé'}">${ic(inl ? 'check' : 'plus')}${inl ? 'Sur la télé · Ma liste' : 'Mettre sur la télé'}</button>`);
  if (d.trailer) B.push(`<button class="btn big" data-a="ba">${ic('clap')}Bande-annonce</button>`);
  if (d.ty === 'm' && !W.jf) B.push(`<button class="btn big" data-a="add">${ic('up')}J'ai ce film</button>`);
+ if (W.jf && W.jf.jid) B.push(`<button class="btn big" data-a="del" title="Efface le fichier du PC et le retire de la télé">${ic('trash')}Supprimer de la vidéothèque</button>`);
  const dlSt = W.dl; const dlLabel = dlSt === 'ok' ? `${ic('check')}Dans Ma vidéothèque` : dlSt === 'dl' ? `${ic('clock')}Téléchargement en cours…` : `${ic('dl')}Télécharger gratuitement`; B.push(`<button class="btn big${dlSt === 'ok' ? ' g' : ''}" data-a="dlsav" ${dlSt === 'ok' || dlSt === 'dl' ? 'disabled' : ''}>${dlLabel}</button>`);
  const e = $('#f-bts'); if (!e) return; e.innerHTML = B.join('');
  const on = (a, f) => { const b = $(`[data-a=${a}]`, e); if (b) b.onclick = f; };
  on('play', () => lire({id: d.id, src: 'jf'}, d.t)); on('free', () => lire({id: d.id, src: 'free', k: 0}, d.t));
- on('liste', () => toggleListe(d.id, d.t)); on('ba', () => trailer(d)); on('add', () => pickFile(d)); on('dlsav', () => dlAdd(d));
+ on('liste', () => toggleListe(d.id, d.t)); on('ba', () => trailer(d)); on('add', () => pickFile(d)); on('dlsav', () => dlAdd(d)); on('del', () => libDel(d));
 }
 function whereHtml(d) {
  const W = d.where || {}, out = [], sav = [], mine = [], subs = [], rb = {};

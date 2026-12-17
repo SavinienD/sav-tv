@@ -732,6 +732,35 @@ def import_path(id_, path):
     return j
 
 
+
+def lib_supprimer(jid, cid='', ty='m'):
+    """Supprime un titre de la vidéothèque : fichiers effacés par Jellyfin (DELETE /Items), puis retiré de Radarr/Sonarr
+    (exclusion d'import) pour qu'il ne revienne pas tout seul. cid = 'm123' / 't456' (TMDB)."""
+    if not re.fullmatch(r'[0-9a-f]{32}', jid or ''): raise ValueError('identifiant Jellyfin invalide')
+    if not JFM or not JFM.cfg(): raise ValueError('Jellyfin non configuré')
+    try: it = JFM.jget('/Items/%s?userId=%s' % (jid, JFM.uid())) or {}
+    except Exception: it = {}
+    nom = it.get('Name') or jid
+    with JFM._req('/Items/%s' % jid, method='DELETE', timeout=60): pass
+    arr = ''
+    tm = re.fullmatch(r'[mt](\d+)', cid or '')
+    if tm:
+        svc, k = ('radarr', 'movie') if cid[0] == 'm' else ('sonarr', 'series')
+        L = _arr(svc, k + ('?tmdbId=%s' % tm.group(1) if svc == 'radarr' else '')) or []
+        for x in L if isinstance(L, list) else []:
+            if str(x.get('tmdbId')) == tm.group(1):
+                ex = 'addImportExclusion' if svc == 'radarr' else 'addImportListExclusion'
+                ok = _arr(svc, '%s/%d?deleteFiles=true&%s=true' % (k, x['id'], ex), 'DELETE') is not None
+                arr = svc if ok else ''; break
+    try:   # retiré de l'index tout de suite (sinon la fiche le montre jusqu'au prochain rafraîchissement)
+        J = CAT.B['jf']; J['m'] = {k: v for k, v in J['m'].items() if v.get('jid') != jid}
+        J['L'] = [v for v in J['L'] if v.get('jid') != jid]; J['t'] = 0
+    except Exception: pass
+    try: JFM.bust()
+    except Exception: pass
+    log('vidéothèque : supprimé', nom, jid, cid, arr or '-')
+    return {'ok': 1, 'nom': nom, 'arr': arr}
+
 def undo_ajout(file_or_job):
     """Retire de la vidéothèque un film AJOUTÉ PAR CETTE APPLI (journal etat.json) : fichier, puis dossier s'il est vide ; scan Jellyfin."""
     with SL:
@@ -1378,6 +1407,10 @@ class H(http.server.BaseHTTPRequestHandler):
                 length = int(self.headers.get('Content-Length') or 0)
                 body = json.loads(self.rfile.read(length)) if length else {}
                 return self.js(relais_post('/dl/add', body))
+            if path == '/api/lib/supprimer':
+                n = int(self.headers.get('Content-Length') or 0); bd = json.loads(self.rfile.read(n) or b'{}') if n else {}
+                try: return self.js(lib_supprimer(str(bd.get('jid', '')), str(bd.get('id', '')), str(bd.get('ty', 'm'))))
+                except ValueError as e: return self.js({'ok': 0, 'err': str(e)}, 400)
             if path == '/api/dl/remove':
                 length = int(self.headers.get('Content-Length') or 0)
                 body = json.loads(self.rfile.read(length)) if length else {}

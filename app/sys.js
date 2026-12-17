@@ -34,6 +34,7 @@ function setRows(){var T0=S.st||{},R=[];
  if(window.FOYER)R.unshift(FOYER.setRow(I));
  if(window.AIDE)R.unshift(AIDE.row(I));
  if(window.TELEC)R.splice((window.AIDE?1:0)+(window.FOYER?1:0),0,TELEC.row(I));
+ if(window.SUBST)R.splice((window.AIDE?1:0)+(window.FOYER?1:0)+(window.TELEC?1:0),0,SUBST.row(I));   /* subst_hooks */
  return R}
 function loadApps(cb){S.apps=[];try{tizen.application.getAppsInfo(function(L){var seen={};L.forEach(function(a){if(a.show===false||HIDE.test(a.id)||!a.name||seen[a.name])return;seen[a.name]=1;S.apps.push({id:a.id,name:a.name,iconPath:a.iconPath})});
  S.apps.sort(function(a,b){var P=['Netflix','TizenTube','YouTube','Prime','Apple','ARTE'];function p(x){for(var i=0;i<P.length;i++)if(x.name.indexOf(P[i])>=0)return i;return 99}return p(a)-p(b)||a.name.localeCompare(b.name)});cb();try{if(window.ATV&&ATV.on&&ATV.S.data&&ATV.render)ATV.render()}catch(e){}},function(){cb()})}catch(e){cb()}}
@@ -50,4 +51,4 @@ function goto(t){var rows=shelf.rows;for(var i=0;i<rows.length;i++)if(rows[i].t=
 function close(){S.on=false;clearInterval(heroT);if(root)root.style.display='none';UI.showTop(false)}
 function key_(e){var k=e.keyCode;if(k==10009||k==461||k==8||k==27){e.preventDefault&&e.preventDefault();close();ATV.open();return}shelf.key(k)}
 function preload(){loadApps(function(){})}
-return {preload:preload,goto:function(t){openSet(t)},open:open,openSet:openSet,close:close,key:key_,get on(){return S.on},S:S}})();
+return {preload:preload,goto:function(t){openSet(t)},open:open,openSet:openSet,close:close,key:key_,render:function(k){if(S.on)render(k)},get on(){return S.on},S:S}})();

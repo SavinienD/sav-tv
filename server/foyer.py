@@ -5,6 +5,7 @@ Aucun compte ni chaîne par défaut : un foyer neuf part d'un profil vide.
 Routes (relay.py -> handle(h, p), p = segments après 'foyer') :
   GET  foyer/profil.json                         vue publique du profil (sans jeton)
   GET  foyer/reglages?foyer=&langue=&pays=       nom du foyer, langue, pays
+  GET  foyer/reglages?soustitres=mwo0           apparence des sous-titres de la télé (subst.js : taille, couleur, fond, police)
   GET  foyer/tw/code                             Twitch : code d'appareil (twitch.tv/activate)
   GET  foyer/tw/etat                             Twitch : attente | ok | expire | refuse (+ compte)
   GET  foyer/tw/sync                             Twitch : relit les chaînes suivies
@@ -628,6 +629,7 @@ def reglages(qs):
         if 'foyer' in qs: d['foyer'] = qs['foyer'][0].strip()[:60]
         if 'langue' in qs and qs['langue'][0] in LANGUES: d['langue'] = qs['langue'][0]
         if 'pays' in qs and qs['pays'][0].upper() in PAYS: d['pays'] = qs['pays'][0].upper()
+        if re.fullmatch(r'[smlx][wycgp][nob][01]', (qs.get('soustitres') or [''])[0]): d['soustitres'] = qs['soustitres'][0]
     maj(f); return vue()
 
 

@@ -5,13 +5,14 @@ Disposition posée par l'installeur :
   DATA = C:\ProgramData\SavTV        pc\ (version.txt, runtime.txt), tv-iptv\, tv-relais\, config.json
   DATA\updates\                       téléchargements, sauvegarde, state.json, update.log
 
-Une tâche planifiée SYSTEM vérifie au démarrage du PC puis chaque jour (install_task) ; le bouton de la page du PC
-lance la même chose tout de suite (launch). Le travail se fait hors du service, pour survivre à son arrêt :
+Une tâche planifiée SYSTEM vérifie au démarrage du PC puis toutes les heures (install_task) ; le bouton de la page du PC
+lance la même chose tout de suite (launch). Sans le bouton, rien n'est coupé pendant une lecture (hold) : report, puis
+au-delà de 24 h, mise à jour à la première vérification sans flux actif. Panne réseau : nouvel essai 15 min plus tard. Le travail se fait hors du service, pour survivre à son arrêt :
   manifest.json de la Release -> SavTV-update-<v>.zip -> SHA-256 -> sauvegarde du code en place -> arrêt
   -> remplacement -> démarrage -> /ping -> télés. Sans réponse : la sauvegarde revient et la version est écartée.
 Si runtime.txt change (Python, Jellyfin...), c'est SavTV-Setup-<v>.exe /VERYSILENT qui fait le travail.
 """
-import hashlib, json, os, shutil, subprocess, sys, threading, time, urllib.request, zipfile
+import hashlib, json, os, re, shutil, socket, subprocess, sys, threading, time, urllib.error, urllib.request, zipfile
 
 REPO = os.environ.get('SAVTV_REPO', 'SavinienD/sav-tv')
 RELEASES = os.environ.get('SAVTV_RELEASES_URL', 'https://github.com/%s/releases' % REPO)
@@ -20,6 +21,17 @@ NOWIN = 0x08000000 if os.name == 'nt' else 0
 TASK = 'SavTV-maj'
 CODE_DIRS = ('pc', 'tv-iptv')          # remplacés entièrement
 RELAIS = 'tv-relais'                   # seulement le code : *.py, pc\, et les fichiers livrés par le paquet
+TASK_VER = 3                           # version du XML de la tâche (state.json « tache ») : 3 = toutes les heures
+GRACE = 600                            # flux arrêté depuis moins de 10 min : on attend encore
+PLAY_GRACE = 900                       # lecture vue dans relay.log il y a moins de 15 min (YouTube, Twitch en direct...)
+PLAY_RE = re.compile(r'^(\d\d-\d\d \d\d:\d\d:\d\d) (jf play |tv: jf start|tv: jf reprise|tv: play_start|tv: yt_play|tv: twt |twf (?!hot )\S+ |start \S+ t=)')
+NET_WAIT, NET_TRIES = 900, 2           # panne réseau : 2 nouveaux essais, 15 min d'écart
+
+
+def net_error(e):
+    """Panne réseau (DNS, délai, connexion coupée) ; une réponse HTTP (404...) n'en est pas une."""
+    if isinstance(e, urllib.error.HTTPError): return False
+    return isinstance(e, (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError))
 
 
 def vtuple(v):
@@ -89,6 +101,8 @@ class Updater:
         self.tv_hook = tv_hook if tv_hook is not None else tv_hook_default
         self.extra_log = log
         self.lock = threading.Lock()
+        self.idle_url = 'http://127.0.0.1:%d/idle' % port
+        self.now = time.time
 
     # --- état ---
     def log(self, *a):
@@ -115,6 +129,63 @@ class Updater:
     def current(self): return _read(os.path.join(self.data, 'pc', 'version.txt'), '0.0.0')
 
     def runtime(self): return self.state().get('runtime') or _read(os.path.join(self.data, 'pc', 'runtime.txt'))
+
+    # --- lecture en cours ---
+    def jf_sessions(self):
+        """Sessions Jellyfin avec un titre en cours (clé de jfsetup) ; [] sans clé ni réponse."""
+        for p in (os.path.join(self.data, 'jellyfin_key.json'), os.path.join(self.data, RELAIS, 'jellyfin_key.json')):
+            try:
+                with open(p, encoding='utf-8') as f: k = json.load(f)
+                if k.get('url') and k.get('api_key'): break
+            except (OSError, ValueError, AttributeError): continue
+        else: return []
+        try:
+            rq = urllib.request.Request(k['url'].rstrip('/') + '/Sessions?ActiveWithinSeconds=960',
+                                        headers={'User-Agent': 'SavTV-updater', 'X-Emby-Token': k['api_key']})
+            with urllib.request.urlopen(rq, timeout=5) as r: ss = json.load(r)
+            return [s for s in ss if isinstance(s, dict) and s.get('NowPlayingItem')]
+        except Exception: return []
+
+    def last_play(self):
+        """(âge en s, ligne) de la dernière lecture de relay.log (3 derniers Mo, motif de deploy_garde_hooks) ; None sans journal."""
+        try:
+            with open(os.path.join(self.data, RELAIS, 'relay.log'), 'rb') as f:
+                f.seek(0, 2); n = f.tell(); f.seek(max(0, n - 3000000)); L = f.read().decode('utf-8', 'replace').splitlines()
+        except OSError: return None
+        now = self.now(); an = time.localtime(now).tm_year
+        for l in reversed(L):
+            m = PLAY_RE.match(l)
+            if not m: continue
+            try:
+                t = time.mktime(time.strptime('%d-%s' % (an, m.group(1)), '%Y-%m-%d %H:%M:%S'))
+                if t > now + 86400: t = time.mktime(time.strptime('%d-%s' % (an - 1, m.group(1)), '%Y-%m-%d %H:%M:%S'))   # passage d'année
+            except ValueError: continue
+            return now - t, l[15:80]
+        return None
+
+    def playing(self):
+        """(actif, récent) : lectures en cours / flux arrêtés depuis moins de 10 min ou films en pause."""
+        act, recent = [], []
+        try:
+            with _get(self.idle_url, 5) as r: i = json.load(r)
+            if i.get('stream_on'): act.append('flux en cours')
+            elif int(i.get('stream_s', 99999)) < GRACE: recent.append('flux il y a %d s' % int(i['stream_s']))
+        except Exception: pass   # relais muet ou ancien : rien à couper
+        lp = self.last_play()
+        if lp and lp[0] < PLAY_GRACE: recent.append('lecture il y a %d min (%s)' % (max(0, lp[0]) // 60, lp[1].strip()))
+        for s in self.jf_sessions():
+            t = 'Jellyfin « %s »' % (s['NowPlayingItem'].get('Name') or '?')
+            (recent if (s.get('PlayState') or {}).get('IsPaused') else act).append(t)
+        return act, recent
+
+    def hold(self):
+        """Motif du report, ou None si le serveur peut être coupé. Après 24 h de report, seule une lecture active retient."""
+        act, recent = self.playing()
+        s = self.state(); t0 = s.get('attente_depuis') or self.now()
+        why = act + ([] if self.now() - t0 >= DAY else recent)
+        if not why: return None
+        self.save(attente='lecture en cours', attente_t=self.now(), attente_depuis=t0)
+        return ', '.join(why)
 
     # --- Release ---
     def latest(self):
@@ -205,12 +276,19 @@ class Updater:
         return n
 
     # --- application ---
-    def apply_light(self, m):
+    def held(self, force):
+        why = None if force else self.hold()
+        if why: self.log('report : lecture en cours (%s)' % why)
+        return why
+
+    def apply_light(self, m, force=False):
+        """True : à jour ; False : retour arrière ; None : reporté (lecture en cours)."""
         v = m['version']; old = self.current()
         self.step('téléchargement'); z = self.download(m, 'SavTV-update-%s.zip' % v)
         self.step('vérification'); new = self.unpack(z, v)
         newrt = _read(os.path.join(new, 'pc', 'runtime.txt'))
-        if newrt and self.runtime() and newrt != self.runtime(): return self.apply_full(m, newrt)
+        if newrt and self.runtime() and newrt != self.runtime(): return self.apply_full(m, newrt, force)
+        if self.held(force): return None   # juste avant l'arrêt : un film a pu commencer pendant le téléchargement
         self.step('sauvegarde'); self.backup()
         self.save(trial=v, previous=old, trial_at=time.time(), mode='leger')
         self.step('redémarrage'); self.log('bascule', old, '->', v)
@@ -249,10 +327,11 @@ class Updater:
                            capture_output=True, timeout=1800, creationflags=NOWIN, stdin=subprocess.DEVNULL)
         return r.returncode
 
-    def apply_full(self, m, newrt):
+    def apply_full(self, m, newrt, force=False):
         """Le runtime change : l'installeur complet en silencieux ; s'il échoue, celui de la version d'avant."""
         v = m['version']; old = self.current()
         self.step('téléchargement de l\'installeur'); exe = self.download(m, 'SavTV-Setup-%s.exe' % v)
+        if self.held(force): return None
         self.save(trial=v, previous=old, trial_at=time.time(), mode='complet')
         self.step('installation'); self.log('installeur complet', v, '(runtime %s)' % newrt)
         code = self._setup(exe, v)
@@ -319,22 +398,36 @@ class Updater:
             self.step('vérification')
             m = self.latest()
             if not self.wanted(m, force):
+                self.save(attente=None, attente_depuis=None)
                 pend = self.state().get('tv_pending')
                 if pend and pend == self.current(): self.step('télés'); self.push_tvs(pend)
                 return {'etat': 'a_jour', 'version': self.current(), 'derniere': m['version']}
-            if not self.apply_light(m): return {'etat': 'retour_arriere', 'version': self.current(), 'fautive': m['version']}
+            if not force and self.held(False):   # avant de télécharger : rien à faire tant qu'on regarde
+                return {'etat': 'reporte', 'message': 'en attente : lecture en cours', 'version': self.current(), 'derniere': m['version']}
+            ok = self.apply_light(m, force)
+            if ok is None: return {'etat': 'reporte', 'message': 'en attente : lecture en cours', 'version': self.current(), 'derniere': m['version']}
+            self.save(attente=None, attente_depuis=None)
+            if not ok: return {'etat': 'retour_arriere', 'version': self.current(), 'fautive': m['version']}
             self.fetch_apk(m)
             self.step('télés'); tv = self.push_tvs(m['version'])
             self.cleanup()
             return {'etat': 'mis_a_jour', 'version': m['version'], 'teles': tv}
         except Exception as e:
             self.log('erreur', repr(e))
-            return {'etat': 'erreur', 'message': str(e), 'version': self.current()}
+            return {'etat': 'erreur', 'message': str(e), 'version': self.current(), 'reseau': net_error(e)}
         finally:
             self.save(etape='')
             try: os.remove(fl)
             except OSError: pass
             self.lock.release()
+
+    def run_auto(self, force=False, sleep=time.sleep):
+        """Tâche planifiée : panne réseau (DNS, délai) -> nouvel essai 15 min plus tard, deux fois au plus."""
+        for n in range(NET_TRIES + 1):
+            r = self.run(force)
+            if r['etat'] != 'erreur' or not r.get('reseau') or n == NET_TRIES: return r
+            self.log('réseau indisponible : nouvel essai dans %d min' % (NET_WAIT // 60))
+            sleep(NET_WAIT)
 
     def boot_check(self):
         """Une bascule interrompue (PC coupé en pleine mise à jour) : on vérifie, sinon retour arrière."""
@@ -358,10 +451,10 @@ sys.exit(main(sys.argv[1:]))
 """
 TASK_XML = """<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>Sav TV : vérifie les mises à jour au démarrage puis chaque jour</Description></RegistrationInfo>
+  <RegistrationInfo><Description>Sav TV : vérifie les mises à jour au démarrage puis toutes les heures</Description></RegistrationInfo>
   <Triggers>
     <BootTrigger><Enabled>true</Enabled><Delay>PT3M</Delay></BootTrigger>
-    <CalendarTrigger><StartBoundary>2026-01-01T12:00:00</StartBoundary><Enabled>true</Enabled><ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay></CalendarTrigger>
+    <TimeTrigger><Repetition><Interval>PT1H</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition><StartBoundary>2026-01-01T00:07:00</StartBoundary><Enabled>true</Enabled></TimeTrigger>
   </Triggers>
   <Principals><Principal id="Author"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
   <Settings>
@@ -402,7 +495,7 @@ def task_exists(name=TASK + '-auto'):
 
 
 def install_task(data, home):
-    """Tâche SYSTEM « SavTV-maj-auto » : au démarrage (après 3 min) et chaque jour à 12 h, rattrapée si le PC était éteint."""
+    """Tâche SYSTEM « SavTV-maj-auto » : au démarrage (après 3 min) puis toutes les heures."""
     py, run, rd = _runner(data, home)
     args = '-X utf8 "%s" appliquer --data "%s" --home "%s"' % (run, data, home)
     x = os.path.join(rd, 'tache.xml')
@@ -425,17 +518,22 @@ def setup(data, home, port=8899, log=None):
     if _CTX.get('u'): return _CTX['u']
     u = Updater(data, home, Service(home, port), log=log, port=port)
     _CTX.update(u=u, data=data, home=home)
-    s = u.state()
-    if os.name == 'nt' and s.get('tache') != 2 and time.time() - s.get('tache_essai', 0) > DAY:
-        u.save(tache_essai=time.time())   # noté avant l'essai : jamais plus d'un essai par jour, même en cas d'échec
-        threading.Thread(target=_ensure_task, args=(u, data, home), daemon=True, name='savtv-tache').start()
+    if task_due(u): threading.Thread(target=_ensure_task, args=(u, data, home), daemon=True, name='savtv-tache').start()
     return u
+
+
+def task_due(u):
+    """Tâche absente ou d'une ancienne version (« tache » != TASK_VER) : à réécrire, un essai par jour au plus."""
+    s = u.state()
+    if os.name != 'nt' or s.get('tache') == TASK_VER or time.time() - s.get('tache_essai', 0) < DAY: return False
+    u.save(tache_essai=time.time())   # noté avant l'essai : jamais plus d'un essai par jour, même en cas d'échec
+    return True
 
 
 def _ensure_task(u, data, home):
     try:
-        if not task_exists(): install_task(data, home); u.log('tâche automatique installée')
-        u.save(tache=2)
+        install_task(data, home); u.log('tâche automatique installée (toutes les heures)')
+        u.save(tache=TASK_VER)
     except Exception as e:
         u.log('tâche automatique', str(e)[:200])
 
@@ -464,7 +562,9 @@ def status(u=None):
     except OSError: lines = []
     tv = s.get('tv_result')
     busy = s.get('etape') if s.get('etape') and time.time() - s.get('etape_t', 0) < 1800 else ''
-    return {'version': u.current(), 'derniere': s.get('latest'), 'occupe': busy,
+    wait = ('en attente : lecture en cours (depuis %s)' % time.strftime('%d/%m %H:%M', time.localtime(s['attente_depuis']))
+            if s.get('attente') and s.get('attente_depuis') and time.time() - s.get('attente_t', 0) < 2 * 3600 else None)
+    return {'version': u.current(), 'derniere': s.get('latest'), 'occupe': busy, 'attente': wait,
             'verifie': time.strftime('%d/%m/%Y %H:%M', time.localtime(s['last_check'])) if s.get('last_check') else None,
             'teles': ('en attente (nouvel essai à la prochaine vérification)' if s.get('tv_pending') else
                       (', '.join('%s : %s' % kv for kv in tv.items()) if isinstance(tv, dict) else None)),

@@ -1,4 +1,4 @@
-import hashlib, http.server, io, json, os, shutil, socketserver, sys, tempfile, threading, time, unittest, zipfile
+import hashlib, http.server, io, json, os, shutil, socket, socketserver, sys, tempfile, threading, time, unittest, zipfile
 from functools import partial
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -80,6 +80,40 @@ class FakeService:
         return False
 
 
+class Fake(http.server.BaseHTTPRequestHandler):
+    """Relais local (/idle) et Jellyfin (/Sessions) simulés : réponses tirées de srv.answers."""
+    def log_message(self, *a): pass
+
+    def do_GET(self):
+        a = self.server.answers; path = self.path.split('?')[0]
+        self.server.seen.append((path, self.headers.get('X-Emby-Token')))
+        if path == '/idle' and isinstance(a.get('idle'), list): body = a['idle'].pop(0) if len(a['idle']) > 1 else a['idle'][0]   # suite de réponses
+        elif path == '/idle' and a.get('idle'): body = a['idle']
+        elif path == '/Sessions' and self.headers.get('X-Emby-Token') == 'cle-test': body = a.get('sessions', [])
+        else: self.send_response(404); self.end_headers(); return
+        b = json.dumps(body).encode(); self.send_response(200); self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
+
+
+def fake_server():
+    s = Server(('127.0.0.1', 0), Fake); s.answers = {}; s.seen = []
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    return s
+
+
+def closer():
+    """Port qui accepte puis coupe aussitôt (connexion perdue, plus rapide qu'un port fermé sous Windows)."""
+    s = socket.socket(); s.bind(('127.0.0.1', 0)); s.listen(16)
+    def loop():
+        while True:
+            try: c, _ = s.accept(); c.close()
+            except OSError: return
+    threading.Thread(target=loop, daemon=True).start()
+    return s, 'http://127.0.0.1:%d' % s.getsockname()[1]
+
+
+def idle(on=False, s=99999): return {'tv_s': 5, 'stream_s': s, 'up_s': 100, 'stream_on': on}
+
+
 def rd(*p):
     with open(os.path.join(*p), encoding='utf-8') as f: return f.read().strip()
 
@@ -94,9 +128,12 @@ class UpdaterTest(unittest.TestCase):
         self.svc = FakeService(self.data); self.svc.start()
         self.tv = []
         self.u = su.Updater(self.data, '', self.svc, tv_hook=lambda data: self.tv.append(rd(data, 'pc', 'version.txt')) or {'Samsung': 'ok'})
+        self.fk = fake_server(); self.fk.answers['idle'] = idle()   # jamais le vrai relais 8899
+        self.u.idle_url = 'http://127.0.0.1:%d/idle' % self.fk.server_port
+        self.dead, self.dead_url = closer()
 
     def tearDown(self):
-        self.svc.stop(); self.rel.close()
+        self.svc.stop(); self.rel.close(); self.fk.shutdown(); self.fk.server_close(); self.dead.close()
         shutil.rmtree(self.data, ignore_errors=True); shutil.rmtree(self.svc.d, ignore_errors=True)
 
     def pub(self, v, **kw): self.rel.publish(v, {'SavTV-update-%s.zip' % v: payload(v, **{k: x for k, x in kw.items() if k != 'bad_sum'})}, bad_sum=kw.get('bad_sum', False))
@@ -171,7 +208,7 @@ class UpdaterTest(unittest.TestCase):
                     if th.name == 'savtv-tache': th.join(5)
         finally:
             su.os.name = old_name; su.subprocess.run = real; su._CTX.clear()
-        self.assertEqual(calls, [['schtasks', '/Query'], ['schtasks', '/Create']])   # un seul essai par jour, sans plantage de décodage
+        self.assertEqual(calls, [['schtasks', '/Create']])   # un seul essai par jour, sans plantage de décodage
         self.assertIn('tâche automatique', rd(self.data, 'updates', 'update.log'))
 
     def test_somme_fausse(self):
@@ -242,6 +279,156 @@ class UpdaterTest(unittest.TestCase):
         self.assertEqual(r['etat'], 'retour_arriere', r)
         self.assertEqual(calls, ['SavTV-Setup-2.0.0.exe', 'SavTV-Setup-1.0.0.exe'])
         self.assertIn('2.0.0', self.u.state()['bad']); self.assertEqual(self.u.current(), '1.0.0')
+
+    # --- jamais pendant une lecture ---
+    def jf_key(self, url=None):
+        with open(os.path.join(self.data, 'jellyfin_key.json'), 'w') as f:
+            json.dump({'url': url or 'http://127.0.0.1:%d' % self.fk.server_port, 'api_key': 'cle-test'}, f)
+
+    def test_report_flux_en_cours(self):
+        self.fk.answers['idle'] = idle(on=True); self.pub('1.1.0')
+        r = self.u.run()
+        self.assertEqual(r['etat'], 'reporte', r); self.assertEqual(self.u.current(), '1.0.0'); self.assertTrue(self.svc.alive())
+        self.assertFalse(self.u.state().get('trial')); self.assertEqual(self.tv, [])
+        self.assertFalse(any(f.startswith('SavTV-update') for f in os.listdir(self.u.dl)))   # rien téléchargé
+        self.assertIn('en attente : lecture en cours', su.status(self.u)['attente'])
+        self.assertIn('report : lecture en cours', rd(self.data, 'updates', 'update.log'))
+        self.fk.answers['idle'] = idle(s=3600)
+        self.assertEqual(self.u.run()['etat'], 'mis_a_jour'); self.assertIsNone(su.status(self.u)['attente'])
+
+    def test_report_flux_recent(self):
+        self.pub('1.1.0'); self.fk.answers['idle'] = idle(s=120)
+        self.assertEqual(self.u.run()['etat'], 'reporte')
+        self.fk.answers['idle'] = idle(s=su.GRACE + 5)
+        self.assertEqual(self.u.run()['etat'], 'mis_a_jour')
+
+    def test_relais_muet(self):
+        self.u.idle_url = self.dead_url + '/idle'; self.pub('1.1.0')
+        self.assertEqual(self.u.run()['etat'], 'mis_a_jour')
+
+    def test_jellyfin_en_lecture(self):
+        self.jf_key(); self.pub('1.1.0')
+        self.fk.answers['sessions'] = [{'Client': 'Sav TV', 'NowPlayingItem': {'Name': 'L\'Odyssée'}, 'PlayState': {'IsPaused': False}}, {'Client': 'web'}]
+        self.assertEqual(self.u.run()['etat'], 'reporte')
+        self.assertIn(('/Sessions', 'cle-test'), self.fk.seen)
+        self.assertIn('Odyssée', rd(self.data, 'updates', 'update.log'))
+        self.fk.answers['sessions'] = [{'Client': 'web'}]
+        self.assertEqual(self.u.run()['etat'], 'mis_a_jour')
+
+    def test_jellyfin_sans_cle_ou_muet(self):
+        self.pub('1.1.0'); self.assertEqual(self.u.jf_sessions(), [])
+        self.jf_key(self.dead_url)
+        self.assertEqual(self.u.jf_sessions(), []); self.assertEqual(self.u.run()['etat'], 'mis_a_jour')
+
+    def test_report_24h(self):
+        T = [1e9]; self.u.now = lambda: T[0]; self.jf_key(); self.pub('1.1.0')
+        self.fk.answers['sessions'] = [{'NowPlayingItem': {'Name': 'Film en pause'}, 'PlayState': {'IsPaused': True}}]
+        self.fk.answers['idle'] = idle(s=300)
+        for h in (0, 1, 12, 23.9):
+            T[0] = 1e9 + h * 3600; self.assertEqual(self.u.run()['etat'], 'reporte', h)
+        self.assertEqual(self.u.state()['attente_depuis'], 1e9)
+        T[0] = 1e9 + 24 * 3600; self.fk.answers['idle'] = idle(on=True)
+        self.assertEqual(self.u.run()['etat'], 'reporte')   # 24 h passées : une lecture active retient encore
+        T[0] += 3600; self.fk.answers['idle'] = idle(s=300)
+        self.assertEqual(self.u.run()['etat'], 'mis_a_jour')   # pause et flux récent ne retiennent plus
+        self.assertIsNone(self.u.state().get('attente_depuis'))
+
+    def test_film_lance_pendant_telechargement(self):
+        self.pub('1.1.0'); self.fk.answers['idle'] = [idle(), idle(on=True)]
+        r = self.u.run()
+        self.assertEqual(r['etat'], 'reporte', r); self.assertEqual(self.u.current(), '1.0.0')
+        self.assertTrue(self.svc.alive()); self.assertFalse(self.u.state().get('trial'))
+
+    def test_bouton_ignore_lecture(self):
+        self.fk.answers['idle'] = idle(on=True); self.pub('1.1.0')
+        self.assertEqual(self.u.run(force=True)['etat'], 'mis_a_jour')
+
+    # --- réseau ---
+    def test_reseau_reessai(self):
+        good = su.RELEASES; su.RELEASES = self.dead_url + '/releases'; self.pub('1.1.0'); waits = []
+        r = self.u.run_auto(sleep=waits.append)
+        self.assertEqual((r['etat'], r['reseau']), ('erreur', True)); self.assertEqual(waits, [900, 900])   # borné : 3 essais
+        waits.clear()
+        def back(s): waits.append(s); su.RELEASES = good   # le réseau revient pendant l'attente
+        su.RELEASES = 'http://127.0.0.1:1/releases'   # port fermé : connexion refusée
+        self.assertEqual(self.u.run_auto(sleep=back)['etat'], 'mis_a_jour'); self.assertEqual(waits, [900])
+        self.assertIn('nouvel essai dans 15 min', rd(self.data, 'updates', 'update.log'))
+
+    def test_reseau_delai(self):
+        self.assertTrue(su.net_error(TimeoutError())); self.assertTrue(su.net_error(su.urllib.error.URLError(OSError(11001, 'getaddrinfo failed'))))
+        self.assertFalse(su.net_error(su.urllib.error.HTTPError('u', 404, 'Not Found', {}, None))); self.assertFalse(su.net_error(RuntimeError('SHA-256')))
+
+    def test_pas_de_release_pas_de_reessai(self):
+        waits = []; r = self.u.run_auto(sleep=waits.append)   # aucune Release : 404, pas une panne réseau
+        self.assertEqual(r['etat'], 'erreur'); self.assertFalse(r['reseau']); self.assertEqual(waits, [])
+
+    # --- tâche planifiée ---
+    def test_tache_horaire_reecrite(self):
+        calls, xml = [], []
+        class R:
+            def __init__(self): self.returncode, self.stdout, self.stderr = 0, b'', b''
+        def fake_run(cmd, **kw):
+            calls.append(cmd[:2])
+            if '/XML' in cmd:
+                with open(cmd[cmd.index('/XML') + 1], encoding='utf-16') as f: xml.append(f.read())
+            return R()
+        self.u.save(tache=2)   # PC installé avec l'ancienne tâche (1 fois/jour à 12 h)
+        real = su.subprocess.run; su.subprocess.run = fake_run; old_name = su.os.name
+        try:
+            su.os.name = 'nt'
+            for _ in range(2):
+                su._CTX.clear(); su.setup(self.data, '', 8899)
+                for th in threading.enumerate():
+                    if th.name == 'savtv-tache': th.join(5)
+        finally:
+            su.os.name = old_name; su.subprocess.run = real; su._CTX.clear()
+        self.assertEqual(calls, [['schtasks', '/Create']]); self.assertEqual(self.u.state()['tache'], su.TASK_VER)
+        self.assertIn('<Interval>PT1H</Interval>', xml[0]); self.assertIn('<Delay>PT3M</Delay>', xml[0]); self.assertNotIn('CalendarTrigger', xml[0])
+
+    @unittest.skipUnless(os.name == 'nt' and shutil.which('powershell'), 'Windows seulement')
+    def test_tache_xml_valide(self):
+        """Le XML est accepté par le planificateur (TaskDefinition.XmlText valide sans rien enregistrer)."""
+        x = os.path.join(self.data, 't.xml')
+        with open(x, 'w', encoding='utf-16') as f: f.write(su.TASK_XML.format(py='C:\\py.exe', args='-X utf8 run.py', wd='C:\\'))
+        ps = ("$s=New-Object -ComObject Schedule.Service;$s.Connect();$t=$s.NewTask(0);$t.XmlText=[IO.File]::ReadAllText('%s');"
+              "($t.Triggers|%%{$_.Type.ToString()+':'+$_.Repetition.Interval+':'+$_.Delay}) -join ','" % x)
+        r = su.subprocess.run(['powershell', '-NoProfile', '-Command', ps], capture_output=True, timeout=60, stdin=su.subprocess.DEVNULL)
+        self.assertEqual(r.returncode, 0, r.stderr.decode('oem', 'replace'))
+        self.assertEqual(r.stdout.decode('oem', 'replace').strip(), '8::PT3M,1:PT1H:')   # 8 = au démarrage, 1 = horaire
+
+    # --- dernière lecture du journal du relais (YouTube, Twitch en direct) ---
+    def relay_log(self, *lines, filler=0):
+        with open(os.path.join(self.data, 'tv-relais', 'relay.log'), 'w', encoding='utf-8') as f:
+            f.write('01-01 00:00:00 tv: yt_play tres_vieux\n' + 'x' * filler + '\n' + ''.join(l + '\n' for l in lines))
+
+    def stamp(self, t): return time.strftime('%m-%d %H:%M:%S', time.localtime(t))
+
+    def test_journal_lecture_recente(self):
+        T = [time.mktime((2026, 12, 17, 21, 0, 0, 0, 0, -1))]; self.u.now = lambda: T[0]; self.pub('1.1.0')
+        self.assertIsNone(self.u.last_play())   # journal introuvable : ignoré
+        self.relay_log(self.stamp(T[0] - 300) + ' tv: yt_play dQw4w9WgXcQ', self.stamp(T[0] - 60) + ' twf hot xqc', self.stamp(T[0] - 30) + ' ping')
+        self.assertEqual(int(self.u.last_play()[0]), 300)
+        r = self.u.run(); self.assertEqual(r['etat'], 'reporte', r); self.assertEqual(self.u.current(), '1.0.0')
+        self.assertIn('lecture il y a 5 min', rd(self.data, 'updates', 'update.log'))
+        T[0] += 11 * 60; self.assertEqual(self.u.run()['etat'], 'mis_a_jour')   # 16 min : plus rien ne retient
+
+    def test_journal_twitch_gros_fichier(self):
+        T = [time.mktime((2026, 12, 17, 21, 0, 0, 0, 0, -1))]; self.u.now = lambda: T[0]; self.pub('1.1.0')
+        self.relay_log(self.stamp(T[0] - 120) + ' tv: twt squeezie', filler=4000000)   # seulement les 3 derniers Mo
+        self.assertEqual(self.u.run()['etat'], 'reporte')
+
+    def test_journal_passage_annee(self):
+        self.u.now = lambda: time.mktime((2027, 1, 1, 0, 5, 0, 0, 0, -1))
+        self.relay_log('12-31 23:58:00 tv: jf start 0123')
+        self.assertEqual(int(self.u.last_play()[0]), 7 * 60)
+
+    def test_journal_24h(self):
+        T = [time.mktime((2026, 12, 17, 21, 0, 0, 0, 0, -1))]; t0 = T[0]; self.u.now = lambda: T[0]; self.pub('1.1.0')
+        for h in (0, 6, 23.5):
+            T[0] = t0 + h * 3600; self.relay_log(self.stamp(T[0] - 60) + ' tv: play_start x')
+            self.assertEqual(self.u.run()['etat'], 'reporte', h)
+        T[0] = t0 + 24 * 3600 + 60; self.relay_log(self.stamp(T[0] - 60) + ' tv: play_start x')
+        self.assertEqual(self.u.run()['etat'], 'mis_a_jour')   # au-delà de 24 h : seul un flux actif retient
 
 
 if __name__ == '__main__':

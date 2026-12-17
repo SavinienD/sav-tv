@@ -8,7 +8,7 @@
       <div>Dernière version publiée</div><div>${S.esc(s.derniere || "?")}</div>
       <div>Dernière vérification</div><div>${S.esc(s.verifie || "jamais")}</div>${tv}</div>
       <div class="row"><button id="majgo" ${s.occupe ? "disabled" : ""}>Mettre à jour</button>
-      <span class="muted">${S.esc(s.occupe ? "En cours : " + s.occupe + "…" : (msg || "Vérification automatique au démarrage du PC puis chaque jour."))}</span></div>
+      <span class="muted">${S.esc(s.occupe ? "En cours : " + s.occupe + "…" : (msg || s.attente || "Vérification automatique au démarrage du PC puis toutes les heures, jamais pendant un film."))}</span></div>
       <details><summary class="muted small">Journal</summary><pre>${S.esc((s.journal || []).join("\n"))}</pre></details>`;
     el.querySelector("#majgo").onclick = async () => {
       try { const r = await S.api("update/lancer", {}); load(el, S, r.message); } catch (e) { S.toast(e.message); }

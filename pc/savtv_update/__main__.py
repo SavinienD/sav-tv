@@ -19,7 +19,7 @@ button{font:600 17px "Segoe UI",sans-serif;background:#fff;color:#101014;border:
 button:disabled{opacity:.45;cursor:default}#msg{margin-left:14px;color:#c8c8d2}
 pre{white-space:pre-wrap;font:12.5px Consolas,monospace;color:#b4b4c0;margin:0;max-height:220px;overflow:auto}
 </style></head><body><main>
-<h1>Sav TV</h1><p class="sub">Mises à jour automatiques : au démarrage du PC puis une fois par jour.</p>
+<h1>Sav TV</h1><p class="sub">Mises à jour automatiques : au démarrage du PC puis toutes les heures, jamais pendant un film.</p>
 <div class="card"><div class="row"><span>Version installée</span><b id="cur">…</b></div>
 <div class="row"><span>Dernière version publiée</span><b id="lat">…</b></div>
 <div class="row"><span>Dernière vérification</span><span id="chk">…</span></div>
@@ -31,7 +31,7 @@ var M='';function $(i){return document.getElementById(i)}
 function show(s){$('cur').textContent=s.version||'?';$('lat').textContent=s.derniere||'?';
  $('chk').textContent=s.verifie||'jamais';$('tv').textContent=s.teles||'rien à signaler';
  $('log').textContent=(s.journal||[]).join('\\n');$('b').disabled=!!s.occupe;
- $('msg').textContent=s.occupe?'En cours : '+s.occupe+'…':M}
+ $('msg').textContent=s.occupe?'En cours : '+s.occupe+'…':(M||s.attente||'')}
 function st(){fetch('statut').then(function(r){return r.json()}).then(show)}
 function go(){$('b').disabled=true;M='Vérification…';$('msg').textContent=M;
  fetch('maj',{method:'POST'}).then(function(r){return r.json()}).then(function(r){M=r.message||'';st()})}
@@ -82,13 +82,14 @@ def main(argv):
         m = u.latest(); print(json.dumps({'installee': u.current(), 'publiee': m['version'], 'nouvelle': u.wanted(m)}, ensure_ascii=False)); return 0
     if cmd == 'appliquer':
         u.boot_check()
-        r = u.run(force='--force' in argv); u.log('résultat', r.get('etat'), r.get('message', ''))
-        return 0 if r['etat'] in ('a_jour', 'mis_a_jour') else 1
+        r = u.run_auto(force='--force' in argv); u.log('résultat', r.get('etat'), r.get('message', ''))
+        if su.task_due(u): su._ensure_task(u, data, home)   # tâche d'une ancienne version (1 fois/jour) : réécrite
+        return 0 if r['etat'] in ('a_jour', 'mis_a_jour', 'reporte') else 1
     if cmd == 'retour':
         if not os.path.isdir(os.path.join(u.dl, 'backup')): print('pas de sauvegarde'); return 1
         return 0 if u.rollback_light(u.current(), u.state().get('previous')) else 1
     if cmd == 'tache':
-        su.install_task(data, home); u.save(tache=2); print('tâche SavTV-maj-auto installée'); return 0
+        su.install_task(data, home); u.save(tache=su.TASK_VER); print('tâche SavTV-maj-auto installée'); return 0
     if cmd == 'page':
         su._CTX.update(u=u, data=data, home=home)
         serve(int(opt(argv, '--port', '8891'))); return 0

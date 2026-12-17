@@ -15,6 +15,11 @@ def _peek(u):
     finally: _BUSY.clear()
 
 
+def start(c):
+    """Au démarrage du service (20 s) : tâche d'une ancienne version réécrite tout de suite après une mise à jour."""
+    su.setup(c['data'], c['home'], c.get('port', 8899), c.get('log'))
+
+
 def handle(req):
     c = req['ctx']
     u = su.setup(c['data'], c['home'], c.get('port', 8899), c.get('log'))

@@ -449,6 +449,8 @@ try:
 except Exception as e_: RMT = None; log('remote absent', e_)
 try: import jf as JFM  # Jellyfin (routes /jf/..., images jf: dans /img)
 except Exception as e_: JFM = None; log('jf absent', e_)
+try: import fdl as FDLM  # téléchargements gratuits de l'appli PC Films (films_pc) : /fdl/jobs.json, /fdl/v/<job>/...
+except Exception as e_: FDLM = None; log('fdl absent', e_)
 try: import dl as DLM  # Telechargements Radarr/Sonarr (routes /dl/...)
 except Exception as e_: DLM = None; log('dl absent', e_)
 try:
@@ -682,6 +684,22 @@ def watchdog():
         with lock:
             if cur['proc'] and time.time() - cur['last'] > (1200 if (cur['login'] or '').startswith(('p_', 'y_', 'q_')) else 40): log('idle stop', cur['login']); stop(); cur['login'] = None
 
+_REL = {'t': 0, 'v': ''}
+def app_rel():
+    """Identifiant de la version servie (/version 'rel', appli : rechargement sur les menus) : pc\\version.txt + empreinte du code de l'appli."""
+    if time.time() - _REL['t'] < 30: return _REL['v']
+    import hashlib
+    h = hashlib.sha1()
+    try: v = open(os.path.join(os.path.dirname(ROOT), 'pc', 'version.txt'), encoding='utf-8').read().strip()
+    except OSError: v = ''
+    try:
+        for f in sorted(os.listdir(APPDIR)):
+            if os.path.splitext(f)[1].lower() in ('.html', '.js', '.css'):
+                st = os.stat(os.path.join(APPDIR, f)); h.update(('%s:%d:%d;' % (f, st.st_size, st.st_mtime_ns)).encode())
+    except OSError: pass
+    _REL.update(t=time.time(), v=(v + '-' if v else '') + h.hexdigest()[:10])
+    return _REL['v']
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def send(self, code, body=b'', ctype='text/plain'):
@@ -745,7 +763,7 @@ class H(BaseHTTPRequestHandler):
         if p == ['version']:
             try: av = re.search(r'<widget[^>]*version="([\d.]+)"', open(os.path.join(APPDIR, 'config.xml'), encoding='utf-8').read()).group(1)
             except Exception: av = ''
-            return self.send(200, json.dumps({'app': av, 'api': 1}).encode(), 'application/json')
+            return self.send(200, json.dumps({'app': av, 'api': 1, 'rel': app_rel()}).encode(), 'application/json')
         if p == [''] or p == ['app']: self.send_response(302); self.send_header('Location', '/app/index.html'); self.end_headers(); return
         if p and p[0] == 'app':
             rel = '/'.join(p[1:]) or 'index.html'
@@ -757,6 +775,7 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, open(fp, 'rb').read(), ct)
         if p and p[0] == 'search': return SRCHM.handle(self, p[1:]) if SRCHM else self.send(404)
         if p and p[0] == 'jf': return JFM.handle(self, p[1:]) if JFM else self.send(404)
+        if p and p[0] == 'fdl': return FDLM.handle(self, p[1:]) if FDLM else self.send(404)
         if p and p[0] == 'dl': return DLM.handle(self, p[1:]) if DLM else self.send(404)
         if p and p[0] == 'guide2': return G2M.handle(self, p[1:]) if G2M else self.send(404)
         if p and p[0] == 'foyer': return FOY.handle(self, p[1:]) if FOY else self.send(404)

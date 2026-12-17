@@ -313,3 +313,13 @@ main{padding-top:var(--top);min-height:100vh}
 #dropall b{font-size:28px;display:block}#dropall small{color:var(--mut);font-size:16px}
 .hide{display:none!important}
 .libgrid .bdg2.jf{display:none}
+/* suivi d'un téléchargement dans la fiche */
+.dlp{background:var(--s1);border:1px solid var(--line);border-radius:16px;padding:16px 18px;margin-top:12px}
+.dlp.ok{border-color:rgba(43,214,123,.35)}.dlp.err{border-color:rgba(255,90,90,.4)}
+.dlp .steps{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12.5px;color:var(--mut2);margin-bottom:10px}
+.dlp .steps span{display:flex;align-items:center;gap:5px}
+.dlp .steps span.ok{color:#7cf0b0}.dlp .steps span.on{color:var(--txt);font-weight:600}.dlp .steps span.err{color:#ffb3b3;font-weight:600}
+.dlp .steps .ico{width:13px;height:13px}
+.dlp .dlet{display:block;font-size:17px}.dlp.err .dlet{color:#ffb3b3}
+.dlp .prog{margin:10px 0 6px}.dlp.err .prog i{background:#ff6b6b}
+.dlp .dlbts{display:flex;gap:8px;margin-top:10px}

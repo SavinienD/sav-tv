@@ -579,8 +579,35 @@ def job_new(kind, id_, title, **kw):
     return j
 
 
+def _mo(b): return ('%.1f Go' % (b / 1e9) if b >= 1e9 else '%.1f Mo' % (b / 1e6) if b < 1e7 else '%d Mo' % (b / 1e6)).replace('.', ',')
+
+
+def _duree(s):
+    s = int(s or 0)
+    return '%d h %02d' % (s // 3600, s // 60 % 60) if s >= 3600 else '%d min' % max(1, round(s / 60)) if s >= 60 else '%d s' % max(1, s)
+
+
+def etape(j):
+    """Étape en clair, la même sur le PC et sur la télé."""
+    e, dl = j['etat'], j['kind'] == 'dl'
+    if e in ('attente', 'prep'): return 'Préparation'
+    if e == 'copie' and not dl: return 'Copie %d %%' % j.get('pct', 0)
+    if e == 'telechargement':
+        if not j.get('done'): return 'Téléchargement · connexion à ' + (j.get('src') or 'la source') + '…'
+        x = ['Téléchargement %d %%' % j.get('pct', 0) if j.get('total') else 'Téléchargement · ' + _mo(j['done'])]
+        if j.get('vit'): x.append(_mo(j['vit']) + '/s')
+        if j.get('reste'): x.append('reste ' + _duree(j['reste']))
+        return ' · '.join(x)
+    if e in ('assemblage', 'copie', 'scan'): return 'Ajout à la vidéothèque'
+    if e == 'ok': return 'Prêt sur la télé' if j.get('jid') else 'Dans la vidéothèque'
+    if e == 'annule': return 'Annulé'
+    return 'Erreur : ' + (j.get('msg') or 'échec')
+
+
 def job_pub(j):
-    return {k: v for k, v in j.items() if k not in ('cancel', 'proc', 'part', 'final', 'dir', 'lib')}
+    d = {k: v for k, v in j.items() if k not in ('cancel', 'proc', 'part', 'final', 'dir', 'lib', 'hls', 'work', 'lg')}
+    d['etape'] = etape(j)
+    return d
 
 
 def jobs_actifs(): return [j for j in JOBS.values() if not j['fin']]
@@ -801,11 +828,17 @@ def _ia_offers(fi):
             if not V: continue
             f = max(V, key=lambda f: (int(f.get('height') or 0), int(f.get('size') or 0)))
             out.append({'src': 'archive', 'n': 'Internet Archive', 'url': 'https://archive.org/download/%s/%s' % (d['identifier'], urllib.parse.quote(f['name'])),
-                        'q': ('%sp' % f['height']) if f.get('height') else '', 'size': int(f.get('size') or 0),
+                        'q': ('%sp' % f['height']) if f.get('height') else '', 'size': int(f.get('size') or 0), 'dur': _secs(f.get('length')),
                         'note': 'Domaine public · ' + (d.get('title') or '')[:60]})
             if len(out) >= 3: break
         if out: break
     return out
+
+
+def _secs(v):
+    """'596.48' ou '01:39:20' -> secondes."""
+    try: return int(sum(float(x) * 60 ** i for i, x in enumerate(reversed(str(v).split(':')))))
+    except (TypeError, ValueError): return 0
 
 
 SRC_CACHE = {}
@@ -841,85 +874,291 @@ def dl_start(id_, i):
     _, folder, final, lib = prep_import(id_, 'x' + ext, s.get('size') or 0)
     for j0 in jobs_actifs():
         if j0['id'] == id_ and j0['kind'] == 'dl': raise ValueError('déjà en cours de téléchargement')
-    j = job_new('dl', id_, fi['t'], src=s['n'], url=s['url'], poster=fi.get('img', ''))
+    _tmp_menage()
+    j = job_new('dl', id_, fi['t'], src=s['n'], url=s['url'], poster=fi.get('img', ''), bd=fi.get('bd', ''), y=fi.get('y', ''), dur=s.get('dur') or 0)
+    j['etat'] = 'prep'; j['msg'] = 'Préparation du téléchargement…'
     threading.Thread(target=_dl_run, args=(j, s, fi, folder, final, lib), daemon=True).start()
     return j
 
 
-def _dl_run(j, s, fi, folder, final, lib):
-    work = os.path.join(TMPD, j['job']); os.makedirs(work, exist_ok=True); part = final + '.partiel'
+def _tmp_menage():
+    """Dossiers de travail laissés par une session précédente (plus d'une heure, aucune tâche en cours)."""
+    vivants = {j['job'] for j in jobs_actifs()}
+    for d in os.listdir(TMPD):
+        p = os.path.join(TMPD, d)
+        try:
+            if d not in vivants and os.path.isdir(p) and time.time() - os.path.getmtime(p) > 3600: shutil.rmtree(p, ignore_errors=True)
+        except OSError: pass
+
+
+class _SansDirect(Exception):
+    """Source non lisible au fil de l'eau : téléchargement classique (lecture à la fin seulement)."""
+
+
+DLF = 'bv*[vcodec^=avc1][height<=1080]+ba[language^=fr]/bv*[vcodec^=avc1][height<=1080]+ba/b[vcodec^=avc1][height<=1080]/bv*[height<=1080]+ba/b'
+DLS = 'lang,res:1080,vcodec:h264,acodec:aac'
+NOPROTO = '[protocol!*=dash][protocol!*=f4][protocol!*=ism]'
+
+
+def _ytdlp_env(): return dict(os.environ, PYTHONIOENCODING='utf-8')
+
+
+def _ffprobe(url, hdr):
+    """Durée et canaux audio d'une source directe (archive.org)."""
+    fp = os.path.join(os.path.dirname(_ffmpeg()), 'ffprobe' + ('.exe' if os.name == 'nt' else ''))
+    if not os.path.isfile(fp): return 0, 0, ''
     try:
-        j.update(etat='telechargement', msg='Téléchargement depuis ' + s['n'] + '…')
-        if s['src'] == 'archive':
-            rq = urllib.request.Request(s['url'], headers={'User-Agent': UA})
-            if os.environ.get('SAVTV_FILMS_DL_TEST'): rq.add_header('Range', 'bytes=0-25000000')        # banc : 25 Mo seulement
-            with urllib.request.urlopen(rq, timeout=30) as r:
-                if not (urllib.parse.urlsplit(r.geturl()).hostname or '').endswith('archive.org'): raise ValueError('redirection hors archive.org')
-                tot = int(r.headers.get('Content-Length') or s.get('size') or 0); j['total'] = tot; n = 0
-                out = os.path.join(work, 'film.mp4'); t0 = time.time()
-                with open(out, 'wb') as f:
-                    while True:
-                        if j['cancel']: raise InterruptedError('annulé')
-                        b = r.read(1 << 20)
-                        if not b: break
-                        f.write(b); n += len(b); j['done'] = n
-                        if tot: j['pct'] = int(n * 100 / tot)
-                        if os.environ.get('SAVTV_FILMS_DL_TEST'): time.sleep(0.4)      # banc : progression visible
-                        el = time.time() - t0
-                        if el > 1: j['vit'] = int(n / el)
+        r = subprocess.run([fp, '-v', 'error', '-user_agent', hdr.get('User-Agent', UA), '-show_entries', 'format=duration:stream=codec_type,codec_name,channels',
+                            '-of', 'json', url], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        d = json.loads(r.stdout or '{}'); a = next((x for x in d.get('streams', []) if x.get('codec_type') == 'audio'), {})
+        return float((d.get('format') or {}).get('duration') or 0), int(a.get('channels') or 0), a.get('codec_name') or ''
+    except Exception: return 0, 0, ''
+
+
+def _entrees(j, s):
+    """URL(s) que ffmpeg lit directement -> ([(url, en-têtes)], durée s, codec audio, canaux)."""
+    if s['src'] == 'archive':
+        rq = urllib.request.Request(s['url'], headers={'User-Agent': UA, 'Range': 'bytes=0-0'})
+        with urllib.request.urlopen(rq, timeout=30) as r: fu = r.geturl()
+        if not (urllib.parse.urlsplit(fu).hostname or '').endswith('archive.org'): raise ValueError('redirection hors archive.org')
+        hd = {'User-Agent': UA}; du, ch, ac = _ffprobe(fu, hd)
+        return [(fu, hd)], du or s.get('dur') or 0, ac or 'aac', ch
+    f = DLF.replace('bv*', 'bv*' + NOPROTO).replace('+ba', '+ba' + NOPROTO).replace('/b[', '/b' + NOPROTO + '[')
+    cmd = [sys.executable, '-m', 'yt_dlp', '--no-playlist', '--no-warnings', '-J', '-f', f, '-S', DLS, s['url']]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=120, stdin=subprocess.DEVNULL, env=_ytdlp_env(),
+                           creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    except subprocess.TimeoutExpired: raise _SansDirect('yt-dlp trop lent')
+    if r.returncode != 0:
+        err = next((x for x in reversed(r.stderr.splitlines()) if 'ERROR' in x), '')
+        if re.search(r'DRM', err, re.I): raise RuntimeError('vidéo protégée (DRM) : lecture sur la télé seulement')
+        raise _SansDirect(err[:200] or 'yt-dlp -J')
+    d = json.loads(r.stdout); F = d.get('requested_formats') or [d]
+    if any(x.get('protocol') not in ('https', 'http', 'm3u8', 'm3u8_native') for x in F): raise _SansDirect('protocole ' + ','.join(str(x.get('protocol')) for x in F))
+    a = F[-1]      # piste son (2e format) ou format unique ; acodec None = inconnu (Arte) -> réencodé en AAC
+    j['lg'] = 'fre' if str(a.get('language') or '').startswith('fr') else ''
+    return [(x['url'], x.get('http_headers') or {}) for x in F], float(d.get('duration') or 0), a.get('acodec') or '', int(a.get('audio_channels') or 0)
+
+
+def _hls_segs(m3u8):
+    """[(durée, fichier)] des segments terminés d'une playlist ffmpeg, et fin de flux."""
+    try: t = open(m3u8, encoding='utf-8').read()
+    except OSError: return [], False
+    return [(float(m.group(1)), m.group(2)) for m in re.finditer(r'#EXTINF:([\d.]+),?[^\n]*\n(s\d{5}\.ts)', t)], '#EXT-X-ENDLIST' in t
+
+
+def _dl_direct(j, s, work):
+    """Téléchargement par ffmpeg en HLS (segments TS H.264 + AAC) : la télé peut regarder pendant le téléchargement ;
+    à la fin, les segments sont réunis (copie, sans réencodage) en un MP4 « faststart » pour Jellyfin."""
+    ff = _ffmpeg()
+    if not ff: raise _SansDirect('ffmpeg absent')
+    ins, du, ac, ch = _entrees(j, s)
+    if j['cancel']: raise InterruptedError('annulé')
+    test = bool(os.environ.get('SAVTV_FILMS_DL_TEST'))
+    if test: du = min(du or 90, 90)
+    j['dur'] = int(du or 0)
+    hls = os.path.join(work, 'hls'); os.makedirs(hls, exist_ok=True); pl = os.path.join(hls, 'i.m3u8')
+    cmd = [ff, '-hide_banner', '-nostdin', '-nostats', '-loglevel', 'info', '-progress', 'pipe:1']
+    for u, hd in ins:
+        if u.startswith('http') and '.m3u8' not in u: cmd += ['-reconnect', '1', '-reconnect_on_network_error', '1', '-reconnect_delay_max', '15']
+        if hd.get('User-Agent'): cmd += ['-user_agent', hd['User-Agent']]
+        hx = ''.join('%s: %s\r\n' % (k, v) for k, v in hd.items() if k.lower() not in ('user-agent', 'accept-encoding'))
+        if hx: cmd += ['-headers', hx]
+        if test: cmd += ['-readrate', os.environ.get('SAVTV_FILMS_DL_TEST_RATE') or '3']      # banc : 3x le temps réel, progression visible
+        cmd += ['-i', u]
+    cmd += ['-map', '0:v:0', '-map', ('1' if len(ins) > 1 else '0') + ':a:0?', '-c:v', 'copy']
+    # son : AAC stéréo (Tizen 3 et Android lisent le HLS en AAC 2 canaux) ; copie quand c'est déjà le cas
+    cmd += ['-c:a', 'copy'] if re.match(r'(aac|mp4a)', ac or '') and 0 < ch <= 2 else ['-c:a', 'aac', '-b:a', '192k', '-ac', '2']
+    if test: cmd += ['-t', str(int(du))]
+    cmd += ['-f', 'hls', '-hls_time', '6', '-hls_list_size', '0', '-hls_playlist_type', 'event', '-hls_flags', 'temp_file',
+            '-hls_segment_filename', os.path.join(hls, 's%05d.ts'), pl]
+    log('direct', j['job'], s['src'], ' '.join(c if len(c) < 120 else c[:60] + '…' for c in cmd[1:]))
+    j.update(etat='telechargement', msg='Téléchargement depuis ' + s['n'] + '…', hls=hls, direct=1)
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True, encoding='utf-8', errors='replace',
+                         creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    j['proc'] = p; tail = []
+    def err_reader():
+        for line in p.stderr:
+            line = line.strip(); tail.append(line); del tail[:-30]
+            m = re.search(r'Duration: (\d+):(\d\d):(\d\d)\.(\d+)', line)
+            if m and not j.get('dur'): j['dur'] = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3))
+    threading.Thread(target=err_reader, daemon=True).start()
+    kv = {}; t0 = time.time(); last = (t0, 0, 0.0); vit = rv = 0.0
+    for line in p.stdout:
+        if j['cancel']: p.kill(); raise InterruptedError('annulé')
+        k, _, v = line.strip().partition('=')
+        kv[k] = v
+        if k != 'progress': continue
+        try: pos = max(0, int(kv.get('out_time_us') or kv.get('out_time_ms') or 0)) / 1e6
+        except ValueError: continue
+        try: n = sum(e.stat().st_size for e in os.scandir(hls) if e.name.startswith('s'))      # total_size = N/A avec le muxer hls
+        except OSError: n = j.get('done') or 0
+        now = time.time(); du = j.get('dur') or 0
+        segs, _ = _hls_segs(pl)
+        j['pos_dl'] = int(sum(x[0] for x in segs)); j['nseg'] = len(segs); j['lisible'] = 1 if j['pos_dl'] >= 12 else 0
+        j['done'] = n
+        if du and pos > 1:
+            j['pct'] = min(99, int(pos * 100 / du)); j['total'] = int(n * du / pos)
+        dt = now - last[0]
+        if dt >= 1.5:
+            a, b = (n - last[1]) / dt, (pos - last[2]) / dt
+            vit = a if not vit else vit * .7 + a * .3; rv = b if not rv else rv * .7 + b * .3; last = (now, n, pos)
+            j['vit'] = int(vit)
+            if du and rv > 0.05 and now - t0 > 4: j['reste'] = int((du - pos) / rv)
+    p.wait()
+    if j['cancel']: raise InterruptedError('annulé')
+    if p.returncode != 0:
+        err = next((x for x in reversed(tail) if re.search(r'error|failed|denied|forbidden|refused|not found', x, re.I)), tail[-1] if tail else 'échec')
+        if not _hls_segs(pl)[0]: raise _SansDirect('ffmpeg : ' + err[:160])
+        raise RuntimeError('téléchargement interrompu : ' + err[:200])
+    segs, _ = _hls_segs(pl)
+    if not segs: raise _SansDirect('aucun segment')
+    j.update(etat='assemblage', msg='Assemblage du fichier final…', pct=100, reste=0, pos_dl=int(sum(x[0] for x in segs)), lisible=1)
+    out = os.path.join(work, 'film.mp4')
+    r = subprocess.run([ff, '-hide_banner', '-nostdin', '-loglevel', 'error', '-y', '-i', pl, '-map', '0', '-c', 'copy'] + (['-metadata:s:a:0', 'language=' + j['lg']] if j.get('lg') else []) + ['-movflags', '+faststart', out],
+                       capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=3600, stdin=subprocess.DEVNULL,
+                       creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    if r.returncode != 0 or not os.path.isfile(out): raise RuntimeError('assemblage impossible : ' + (r.stderr.strip().splitlines() or ['?'])[-1][:200])
+    return out
+
+
+def _dl_classique(j, s, work):
+    """Téléchargement d'un bloc (yt-dlp ou HTTP) : lisible seulement à la fin."""
+    j.update(etat='telechargement', msg='Téléchargement depuis ' + s['n'] + '…', direct=0, lisible=0)
+    if s['src'] == 'archive':
+        rq = urllib.request.Request(s['url'], headers={'User-Agent': UA})
+        if os.environ.get('SAVTV_FILMS_DL_TEST'): rq.add_header('Range', 'bytes=0-25000000')        # banc : 25 Mo seulement
+        with urllib.request.urlopen(rq, timeout=30) as r:
+            if not (urllib.parse.urlsplit(r.geturl()).hostname or '').endswith('archive.org'): raise ValueError('redirection hors archive.org')
+            tot = int(r.headers.get('Content-Length') or s.get('size') or 0); j['total'] = tot; n = 0
+            out = os.path.join(work, 'film.mp4'); t0 = time.time()
+            with open(out, 'wb') as f:
+                while True:
+                    if j['cancel']: raise InterruptedError('annulé')
+                    b = r.read(1 << 20)
+                    if not b: break
+                    f.write(b); n += len(b); j['done'] = n
+                    if tot: j['pct'] = int(n * 100 / tot)
+                    if os.environ.get('SAVTV_FILMS_DL_TEST'): time.sleep(0.4)      # banc : progression visible
+                    el = time.time() - t0
+                    if el > 1:
+                        j['vit'] = int(n / el)
+                        if tot and n: j['reste'] = int((tot - n) / max(1, j['vit']))
+        return out
+    out = os.path.join(work, 'film.%(ext)s')
+    cmd = [sys.executable, '-m', 'yt_dlp', '--no-playlist', '--newline', '--no-colors', '--no-part', '-N', '4',
+           # H.264 (lu sans conversion par la télé) en 1080p au plus, son français d'abord
+           '-f', DLF, '-S', DLS, '--merge-output-format', 'mp4', '-o', out,
+           '--progress-template', 'download:SAVTV %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(progress.speed)s %(info.format_id)s']
+    ff = _ffmpeg()
+    if ff: cmd += ['--ffmpeg-location', ff]
+    if os.environ.get('SAVTV_FILMS_DL_TEST'): cmd += ['--download-sections', '*0:00-0:40', '--limit-rate', '300K']     # banc : 40 s seulement
+    cmd.append(s['url'])
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True, encoding='utf-8', errors='replace',
+                         env=_ytdlp_env(), creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    j['proc'] = p; tail = []; parts = {}
+    for line in p.stdout:
+        if j['cancel']: p.kill(); raise InterruptedError('annulé')
+        line = line.strip()
+        if line.startswith('SAVTV '):
+            z = line.split(' ')
+            def num(v):
+                try: return float(v)
+                except ValueError: return 0.0
+            parts[z[5] if len(z) > 5 else '?'] = (num(z[1]), num(z[2]) or num(z[3]))
+            done = sum(a for a, b in parts.values()); tot = sum(b for a, b in parts.values())
+            j['done'] = int(done); j['total'] = int(tot); j['pct'] = min(99, int(done * 100 / tot)) if tot else 0
+            if num(z[4]):
+                j['vit'] = int(num(z[4]))
+                if tot > done: j['reste'] = int((tot - done) / j['vit'])
         else:
-            out = os.path.join(work, 'film.%(ext)s')
-            cmd = [sys.executable, '-m', 'yt_dlp', '--no-playlist', '--newline', '--no-colors', '--no-part', '-N', '4',
-                   # H.264 (lu sans conversion par la télé) en 1080p au plus, son français d'abord
-                   '-f', 'bv*[vcodec^=avc1][height<=1080]+ba[language^=fr]/bv*[vcodec^=avc1][height<=1080]+ba/b[vcodec^=avc1][height<=1080]/bv*[height<=1080]+ba/b',
-                   '-S', 'lang,res:1080,vcodec:h264,acodec:aac', '--merge-output-format', 'mp4', '-o', out,
-                   '--progress-template', 'download:SAVTV %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(progress.speed)s %(info.format_id)s']
-            ff = _ffmpeg()
-            if ff: cmd += ['--ffmpeg-location', ff]
-            if os.environ.get('SAVTV_FILMS_DL_TEST'): cmd += ['--download-sections', '*0:00-0:40', '--limit-rate', '300K']     # banc : 40 s seulement
-            cmd.append(s['url'])
-            env = dict(os.environ, PYTHONIOENCODING='utf-8')
-            p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True, encoding='utf-8', errors='replace',
-                                 env=env, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-            j['proc'] = p; tail = []; parts = {}; cur = None
-            for line in p.stdout:
-                if j['cancel']: p.kill(); raise InterruptedError('annulé')
-                line = line.strip()
-                if line.startswith('SAVTV '):
-                    z = line.split(' ')
-                    def num(v):
-                        try: return float(v)
-                        except ValueError: return 0.0
-                    fid = z[5] if len(z) > 5 else '?'; cur = fid
-                    parts[fid] = (num(z[1]), num(z[2]) or num(z[3]))
-                    done = sum(a for a, b in parts.values()); tot = sum(b for a, b in parts.values())
-                    j['done'] = int(done); j['total'] = int(tot); j['pct'] = min(99, int(done * 100 / tot)) if tot else 0
-                    if num(z[4]): j['vit'] = int(num(z[4]))
-                else:
-                    tail.append(line); del tail[:-12]
-                    if '[Merger]' in line or 'Merging formats' in line: j.update(etat='assemblage', msg='Assemblage image + son…')
-            p.wait()
-            if p.returncode != 0:
-                err = next((x for x in reversed(tail) if 'ERROR' in x), tail[-1] if tail else 'échec')
-                if re.search(r'DRM', err, re.I): err = 'vidéo protégée (DRM) : lecture sur la télé seulement'
-                raise RuntimeError(err[:240])
-            outs = [os.path.join(work, f) for f in os.listdir(work) if f.startswith('film.') and f.lower().endswith(VIDEO_EXT)]
-            if not outs: raise RuntimeError('aucun fichier vidéo produit')
-            out = max(outs, key=os.path.getsize)
-            if not out.lower().endswith('.mp4'):
-                final = os.path.splitext(final)[0] + os.path.splitext(out)[1].lower(); part = final + '.partiel'
+            tail.append(line); del tail[:-12]
+            if '[Merger]' in line or 'Merging formats' in line: j.update(etat='assemblage', msg='Assemblage image + son…', reste=0)
+    p.wait()
+    if p.returncode != 0:
+        err = next((x for x in reversed(tail) if 'ERROR' in x), tail[-1] if tail else 'échec')
+        if re.search(r'DRM', err, re.I): err = 'vidéo protégée (DRM) : lecture sur la télé seulement'
+        raise RuntimeError(err[:240])
+    outs = [os.path.join(work, f) for f in os.listdir(work) if f.startswith('film.') and f.lower().endswith(VIDEO_EXT)]
+    if not outs: raise RuntimeError('aucun fichier vidéo produit')
+    return max(outs, key=os.path.getsize)
+
+
+def _dl_run(j, s, fi, folder, final, lib):
+    work = os.path.join(TMPD, j['job']); os.makedirs(work, exist_ok=True); part = final + '.partiel'; garder = False
+    try:
+        try: out = _dl_direct(j, s, work)
+        except _SansDirect as e:
+            log('téléchargement sans lecture directe', j['id'], str(e)[:200])
+            shutil.rmtree(os.path.join(work, 'hls'), ignore_errors=True); j.pop('hls', None)
+            j.update(done=0, total=0, pct=0, vit=0, reste=0, pos_dl=0, nseg=0)
+            out = _dl_classique(j, s, work)
+        garder = bool(j.get('hls'))
+        if not out.lower().endswith('.mp4'):
+            final = os.path.splitext(final)[0] + os.path.splitext(out)[1].lower(); part = final + '.partiel'
         if os.path.getsize(out) < 200_000: raise RuntimeError('fichier reçu trop petit')
-        j.update(etat='copie', msg='Rangement dans la vidéothèque…', pct=100)
+        j.update(etat='copie', msg='Rangement dans la vidéothèque…', pct=100, reste=0)
         os.makedirs(folder, exist_ok=True); shutil.move(out, part)
         finish_into_lib(j, fi, folder, final, lib, part)
     except Exception as e:
+        garder = False
         try:
             if os.path.exists(part): os.remove(part)
             if os.path.isdir(folder) and not os.listdir(folder): os.rmdir(folder)
         except OSError: pass
-        j.update(etat='annule' if isinstance(e, InterruptedError) else 'erreur', msg=str(e)[:240], fin=time.time()); log('téléchargement', j['id'], repr(e)[:240])
+        j.update(etat='annule' if isinstance(e, InterruptedError) else 'erreur', msg=_err_lisible(e), fin=time.time(), lisible=0); log('téléchargement', j['id'], repr(e)[:240])
     finally:
-        shutil.rmtree(work, ignore_errors=True); j.pop('proc', None)
+        j.pop('proc', None)
+        if garder:      # la télé peut encore lire les segments le temps de passer à Jellyfin
+            threading.Timer(900, lambda: (shutil.rmtree(work, ignore_errors=True), j.update(lisible=0), j.pop('hls', None))).start()
+        else:
+            shutil.rmtree(work, ignore_errors=True)
+
+
+def _err_lisible(e):
+    """Message d'erreur compréhensible (PC et télé)."""
+    if isinstance(e, InterruptedError): return 'annulé'
+    t = str(e); c = getattr(e, 'code', 0) if isinstance(e, urllib.error.HTTPError) else 0
+    m = re.search(r'(?:HTTP error|Server returned|HTTP Error) ?(\d{3})', t, re.I)
+    c = c or (int(m.group(1)) if m else 0)
+    if c in (404, 410): return 'Film introuvable chez la source (lien retiré). Essaie une autre source.'
+    if c in (401, 403, 451): return 'La source refuse le téléchargement (accès réservé ou pays). Essaie une autre source.'
+    if c == 429: return 'La source limite les téléchargements : réessaie dans quelques minutes.'
+    if c >= 500: return 'La source est indisponible pour le moment (erreur %d) : réessaie plus tard.' % c
+    if isinstance(e, (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError)) or re.search(r'timed out|getaddrinfo|connection (refused|reset)', t, re.I):
+        return 'Connexion impossible à la source : vérifie Internet puis réessaie.'
+    if getattr(e, 'errno', 0) == 28 or 'No space left' in t: return 'Disque plein : libère de la place puis réessaie.'
+    return t[:240] or 'échec'
+
+
+def tv_dl():
+    """Téléchargements pour la télé (via le relais) : en cours, ou finis depuis moins de 10 min."""
+    L = []
+    for j in sorted(JOBS.values(), key=lambda x: -x['debut']):
+        if j['kind'] != 'dl' or (j['fin'] and (time.time() - j['fin'] > 600 or j['etat'] == 'annule')): continue
+        d = {k: j.get(k) for k in ('job', 'id', 't', 'y', 'poster', 'bd', 'etat', 'pct', 'reste', 'vit', 'done', 'total', 'dur', 'pos_dl', 'nseg', 'lisible', 'jid', 'src', 'fin', 'debut', 'direct')}
+        d['etape'] = etape(j); d['msg'] = j['msg'] if j['etat'] == 'erreur' else ''; d['lisible'] = 1 if j.get('lisible') and j.get('hls') else 0
+        L.append(d)
+    return {'L': L[:12], 't': int(time.time())}
+
+
+def flux(h, job, name):
+    """Lecture pendant le téléchargement : playlist HLS « VOD » des segments déjà prêts (la télé la recharge pour avancer),
+    et les segments TS eux-mêmes."""
+    j = JOBS.get(job or '')
+    if not j or not j.get('hls'): return h.send(404)
+    if name == 'i.m3u8':
+        segs, fin = _hls_segs(os.path.join(j['hls'], 'i.m3u8'))
+        if not segs: return h.send(404)
+        td = max(int(x[0] + 0.999) for x in segs)
+        t = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:%d' % td, '#EXT-X-MEDIA-SEQUENCE:0', '#EXT-X-PLAYLIST-TYPE:VOD']
+        for d, f in segs: t += ['#EXTINF:%.6f,' % d, f]
+        t.append('#EXT-X-ENDLIST')
+        return h.send(200, '\n'.join(t) + '\n', 'application/vnd.apple.mpegurl')
+    if not re.fullmatch(r's\d{5}\.ts', name or ''): return h.send(404)
+    fp = os.path.join(j['hls'], name)
+    if not os.path.isfile(fp): return h.send(404)
+    return h.send(200, open(fp, 'rb').read(), 'video/mp2t', 'max-age=3600')
 
 
 # ---------------------------------------------------------------- télé : appairage et lecture (télécommande du relais)
@@ -1101,7 +1340,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 fp = CAT.logo_png(a('u'), int(a('w', '600') or 600), int(a('h', '180') or 180))
                 return self.send(200, open(fp, 'rb').read(), 'image/png', 'max-age=604800')
             if not self._api_ok(): return self.send(403, 'appli seulement')
-            LAST['ping'] = time.time()
+            if not path.startswith(('/api/tv/dl.json', '/api/tv/flux/')): LAST['ping'] = time.time()      # la télé (via le relais) ne garde pas l'appli ouverte
             if p[0] == 'cat' and R.cat and (p[1:2] in (['liste'], ['abos'], ['liste.json'], ['abos.json'])):
                 # catalogue installé au relais : Ma liste et les abonnements passent par lui (un seul écrivain de catalogue.json)
                 d = relais_get(self.path, 10)
@@ -1186,6 +1425,8 @@ class H(http.server.BaseHTTPRequestHandler):
         if c == ['import', 'retirer']: return self.js(undo_ajout(a('job') or a('file')))
         if c == ['dl', 'sources']: return self.js(dl_sources(a('id')))
         if c == ['dl', 'start']: return self.js({'ok': 1, 'job': job_pub(dl_start(a('id'), int(a('i', '-1') or -1)))})
+        if c == ['tv', 'dl.json']: return self.js(tv_dl())
+        if len(c) == 4 and c[:2] == ['tv', 'flux']: return flux(self, c[2], c[3])
         if c == ['tv', 'etat']: return self.js(tv_etat())
         if c == ['tvs']: return self.js(tv_liste())
         if c == ['tv', 'choisir']: return self.js(tv_choisir(a('id'), a('nom')))

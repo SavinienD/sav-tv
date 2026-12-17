@@ -287,12 +287,12 @@ async function drawJobs() {
  $$('#jobs [data-cancel]').forEach(b => b.onclick = () => api('api/jobs/annuler', {job: b.dataset.cancel}).then(drawJobs));
  $$('#jobs [data-fiche]').forEach(b => b.onclick = () => openFiche(b.dataset.fiche));
 }
-const ETAT = {attente: 'En attente', copie: 'Copie', telechargement: 'Téléchargement', assemblage: 'Assemblage', scan: 'Ajout dans Jellyfin', ok: 'Terminé', erreur: 'Erreur', annule: 'Annulé'};
+const ETAT = {attente: 'En attente', prep: 'Préparation', copie: 'Copie', telechargement: 'Téléchargement', assemblage: 'Assemblage', scan: 'Ajout dans Jellyfin', ok: 'Terminé', erreur: 'Erreur', annule: 'Annulé'};
 function jobHtml(j) {
  const run = !j.fin, pct = j.etat === 'scan' ? 100 : j.pct || 0;
  const info = j.total ? `${size(j.done || 0)} / ${size(j.total)}${j.vit ? ' · ' + size(j.vit) + '/s' : ''}` : '';
  return `<div class="job"><div class="po" style="background-image:url('${j.poster ? img(j.poster, 108, 162) : j.img ? img(j.img, 108, 162) : ''}')"></div><div class="tx">
-  <b>${esc(j.t)}</b><span class="st ${j.retire ? '' : j.etat}">${j.retire ? 'Retiré' : ETAT[j.etat] || j.etat}</span><small>${j.kind === 'dl' ? 'Téléchargement · ' + esc(j.src || '') : 'Fichier · ' + esc(j.src || '')}${j.msg ? ' — ' + esc(j.msg) : ''}</small>
+  <b>${esc(j.t)}</b><span class="st ${j.retire ? '' : j.etat}">${j.retire ? 'Retiré' : ETAT[j.etat] || j.etat}</span><small>${j.kind === 'dl' ? 'Téléchargement · ' + esc(j.src || '') : 'Fichier · ' + esc(j.src || '')}${j.kind === 'dl' && j.etape ? ' — ' + esc(j.etape) : j.msg ? ' — ' + esc(j.msg) : ''}</small>
   ${run || (j.etat === 'ok' && !j.retire) ? `<div class="prog${j.etat === 'scan' || (run && !j.total && j.etat !== 'copie') ? ' ind' : ''}${j.etat === 'ok' ? ' ok' : ''}"><i style="width:${pct}%"></i></div><div class="pinfo"><span>${info}</span><span>${run ? pct + ' %' : ''}</span></div>` : ''}</div>
   ${run ? `<button class="btn sm" data-cancel="${j.job}">Annuler</button>` : `<button class="btn sm" data-fiche="${esc(j.id)}">Fiche</button>`}</div>`;
 }
@@ -302,7 +302,8 @@ async function pollJobs() {
  const before = S.jobs; S.jobs = r.L; jobsBadge();
  r.L.forEach(j => { const o = before.find(z => z.job === j.job); if (o && !o.fin && j.fin) { j.etat === 'ok' ? toast(`« ${esc(j.t)} » est dans la vidéothèque · prêt sur la télé`, 'ok', 6000) : toast(`« ${esc(j.t)} » : ${esc(j.msg)}`, 'err', 7000); S.home = {}; } });
  if (S.page === 'activite') drawJobs();
- if (S.fiche) $$('#panel [data-jobof]').forEach(e => { const j = r.L.find(z => z.id === e.dataset.jobof && !z.fin); e.innerHTML = j ? jobHtml(j) : ''; });
+ if (S.fiche) $$('#panel [data-jobof]').forEach(e => { const j = r.L.find(z => z.id === e.dataset.jobof && !z.fin && z.kind !== 'dl'); e.innerHTML = j ? jobHtml(j) : ''; });
+ if (S.fiche && $('#f-dlp')) drawDlJob(S.fiche.id);
 }
 setInterval(() => { if (S.jobs.some(j => !j.fin) || S.up) pollJobs(); }, 1000);
 
@@ -444,24 +445,60 @@ function whereHtml(d) {
 }
 async function drawLibBox(d) {
  const box = $('#f-lib'); if (!box) return; const W = d.where || {};
- if (W.jf) { box.innerHTML = `<div class="note"><b>Dans ta vidéothèque.</b> Il est sur la télé, rangée « Ma vidéothèque » — ou clique sur <b>Lire sur la télé</b>.</div>`; return; }
+ if (W.jf) { box.innerHTML = `<div class="note"><b>Dans ta vidéothèque.</b> Il est sur la télé, rangée « Ma vidéothèque » — ou clique sur <b>Lire sur la télé</b>.</div><div id="f-dlp"></div>`; drawDlJob(d.id); return; }
  box.innerHTML = `<div class="mini-drop" id="f-drop">${ic('up')}<div><b>Tu as ce film sur ton PC ?</b>Glisse le fichier ici : il est copié dans la vidéothèque sous le nom « ${esc(d.t)}${d.y ? ' (' + d.y + ')' : ''} », avec son affiche sur la télé.</div><button class="btn" id="f-pick">Parcourir…</button></div>
-  <div data-jobof="${esc(d.id)}"></div><div id="f-dl"><div class="wsub" style="margin-top:18px">Télécharger gratuitement</div><div class="note">Recherche des sources gratuites officielles (Arte, france.tv, YouTube, domaine public)…</div></div>`;
+  <div data-jobof="${esc(d.id)}"></div><div class="wsub" style="margin-top:18px">Télécharger gratuitement</div><div id="f-dlp"></div><div id="f-dl"></div>`;
  $('#f-pick').onclick = () => pickFile(d);
  dropZone($('#f-drop'), f => openAdd(f, d));
- const r = await api('api/dl/sources', {id: d.id});
+ S.dlsearch = d.id; pollJobs();
+ if (!dlJobOf(d.id)) dlCard({etape: 'Recherche des sources…', st: 0, ind: 1, sub: 'Arte, france.tv, YouTube (gratuit officiel), Internet Archive (domaine public)'});
+ else drawDlJob(d.id);
+ const t0 = Date.now(), tick = setInterval(() => { const e = $('#f-dlp .dlsub'); if (!e || dlJobOf(d.id)) { clearInterval(tick); return; } e.textContent = 'Arte, france.tv, YouTube, Internet Archive · ' + Math.round((Date.now() - t0) / 1000) + ' s'; }, 1000);
+ const r = await api('api/dl/sources', {id: d.id}); clearInterval(tick); if (S.dlsearch === d.id) S.dlsearch = '';
  if (!S.fiche || S.fiche.id !== d.id || !$('#f-dl')) return;
  const L = r.L || [];
  const LO = {arte: ['#fa481c', '#fff', 'arte'], francetv: ['#1d2d6b', '#fff', 'f.tv'], youtube: ['#ff0033', '#fff', 'YT'], archive: ['#e8e4d8', '#111', 'IA']};
- $('#f-dl').innerHTML = `<div class="wsub" style="margin-top:18px">Télécharger gratuitement</div>` + (r.err ? `<div class="note err">${esc(r.err)}</div>` : L.length ?
+ if (!dlJobOf(d.id)) $('#f-dlp').innerHTML = '';
+ $('#f-dl').innerHTML = r.err ? `<div class="note err">${esc(r.err)}</div>` : L.length ?
   `<div class="dls">${L.map(s => `<div class="dl"><div class="lo" style="background:${LO[s.src][0]};color:${LO[s.src][1]}">${LO[s.src][2]}</div><div><b>${esc(s.n)}</b><small>${esc(s.note || '')}${s.q ? ' · ' + esc(s.q) : ''}${s.size ? ' · ' + size(s.size) : ''}</small></div>
    <button class="btn sm" data-i="${s.i}">${ic('dl')}Télécharger</button></div>`).join('')}</div>` :
-  `<div class="note">Aucune source gratuite officielle pour ce film en ce moment (Arte, france.tv, YouTube, domaine public).</div>`);
- $$('#f-dl [data-i]').forEach(b => b.onclick = async () => {
-  b.disabled = true; const x = await api('api/dl/start', {id: d.id, i: b.dataset.i});
-  if (x.err) { toast(x.err, 'err'); b.disabled = false; return; }
-  toast(`Téléchargement de « ${esc(d.t)} » lancé · suivi dans Activité`, 'ok'); S.jobs.unshift(x.job); jobsBadge(); pollJobs();
- });
+  `<div class="note">Aucune source gratuite officielle pour ce film en ce moment (Arte, france.tv, YouTube, domaine public).</div>`;
+ $$('#f-dl [data-i]').forEach(b => b.onclick = () => dlGo(d, +b.dataset.i));
+ dlLock(d.id);
+}
+/* suivi d'un téléchargement dans la fiche : étapes en clair, reprise à la réouverture */
+const STEPS = ['Recherche', 'Préparation', 'Téléchargement', 'Ajout à la vidéothèque', 'Prêt sur la télé'];
+const STEP_OF = {prep: 1, attente: 1, telechargement: 2, assemblage: 3, copie: 3, scan: 3, ok: 4};
+function dlJobOf(id) { return S.jobs.find(j => j.kind === 'dl' && j.id === id && (!j.fin || (Date.now() / 1000 - j.fin < 600 && j.etat !== 'annule'))); }
+function dlLock(id) { const run = S.jobs.some(j => j.kind === 'dl' && j.id === id && !j.fin); $$('#f-dl [data-i]').forEach(b => b.disabled = run); }
+function dlCard(c) {
+ const e = $('#f-dlp'); if (!e) return;
+ const steps = STEPS.map((s, i) => `<span class="${i < c.st ? 'ok' : i === c.st ? (c.err ? 'err' : 'on') : ''}">${i < c.st ? ic('check') : ''}${s}</span>`).join('');
+ e.innerHTML = `<div class="dlp${c.err ? ' err' : c.ok ? ' ok' : ''}"><div class="steps">${steps}</div><b class="dlet">${esc(c.etape)}</b>
+  <div class="prog${c.ind ? ' ind' : ''}${c.ok ? ' ok' : ''}"><i style="width:${c.pct || 0}%"></i></div><div class="pinfo"><span class="dlsub">${esc(c.sub || '')}</span><span>${c.pcts || ''}</span></div>${c.bts ? `<div class="dlbts">${c.bts}</div>` : ''}</div>`;
+}
+function drawDlJob(id) {
+ const j = dlJobOf(id), e = $('#f-dlp'); if (!e) return;
+ if (!j) { if (!S.dlpend && S.dlsearch !== id && !$('.dlp.err', e)) e.innerHTML = ''; dlLock(id); return; }
+ const st = j.etat === 'erreur' || j.etat === 'annule' ? (j.done ? 2 : 1) : j.etat === 'ok' ? 5 : STEP_OF[j.etat] ?? 1, run = !j.fin;
+ const ind = run && (j.etat !== 'telechargement' || !j.total);
+ const sub = j.etat === 'erreur' ? 'Source : ' + (j.src || '') : j.etat === 'ok' ? (j.msg || '') + (j.file ? ' · ' + j.file : '') : j.total ? `${size(j.done || 0)} / ${size(j.total)} · ${j.src || ''}${j.lisible ? ' · déjà regardable sur la télé' : ''}` : (j.src || '');
+ const bts = run ? `<button class="btn sm" data-dlx="${j.job}">Annuler</button>` : j.etat === 'ok' ? `<button class="btn sm p" data-dlplay="1">${ic('play')}Lire sur la télé</button>` :
+  `<button class="btn sm" data-dlretry="1">Réessayer</button>`;
+ dlCard({etape: j.etape || ETAT[j.etat] || j.etat, st, ind, pct: j.etat === 'telechargement' ? j.pct : run ? 0 : 100, pcts: j.etat === 'telechargement' && j.total ? j.pct + ' %' : '',
+  sub, ok: j.etat === 'ok', err: !run && j.etat !== 'ok', bts});
+ const b1 = $('#f-dlp [data-dlx]'); if (b1) b1.onclick = () => api('api/jobs/annuler', {job: j.job}).then(pollJobs);
+ const b2 = $('#f-dlp [data-dlplay]'); if (b2) b2.onclick = () => lire(j.jid ? {jid: j.jid} : {id: j.id, src: 'jf'}, j.t);
+ const b3 = $('#f-dlp [data-dlretry]'); if (b3) b3.onclick = () => { S.jobs = S.jobs.filter(z => z !== j); $('#f-dlp').innerHTML = ''; dlLock(id); };
+ dlLock(id);
+}
+async function dlGo(d, i) {
+ S.dlpend = 1; $$('#f-dl [data-i]').forEach(b => b.disabled = true);
+ dlCard({etape: 'Préparation', st: 1, ind: 1, sub: 'Connexion à la source…'});
+ const x = await api('api/dl/start', {id: d.id, i}); S.dlpend = 0;
+ if (x.err) { dlCard({etape: 'Impossible de lancer le téléchargement', st: 1, err: 1, sub: x.err, pct: 100}); toast(esc(x.err), 'err'); dlLock(d.id); return; }
+ toast(`Téléchargement de « ${esc(d.t)} » lancé · suivi ici et sur la télé`, 'ok');
+ S.jobs.unshift(x.job); jobsBadge(); drawDlJob(d.id); pollJobs();
 }
 async function eps(d, n) {
  const box = $('#f-eps'); if (!box) return; box.innerHTML = '<div class="note">Chargement des épisodes…</div>';

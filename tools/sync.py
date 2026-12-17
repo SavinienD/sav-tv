@@ -13,7 +13,7 @@ import brand  # noqa: E402
 APP_FILES = ['index.html', 'config.xml', 'icon.png', '*.js', '*.css', 'assets/*']
 APP_SKIP = ['*.bak*', '*.tmp', 'author-signature.xml', 'signature*.xml', 'deploy_oracle.py', 'assets/logo_source.png']
 SERVER_FILES = ['*.py', 'chaines_base.json', 'ytv_jsc.js', 'pc/*.html', 'pc/*.js', 'pc/*.css', 'pc/*.png', 'pc/*.svg']
-SERVER_SKIP = ['install_tv.py', 'tv_deploy.py', 'vol_watch.py', 'jf_ensure.py', 'jf_hooks.py', '*_wait.py', '*_wait[0-9].py']
+SERVER_SKIP = ['install_tv.py', 'tv_deploy.py', 'vol_watch.py', 'jf_ensure.py', 'jf_hooks.py', 'fdl_hooks.py', '*_wait.py', '*_wait[0-9].py']
 SERVER_SEED = ['chaines.json', 'epg.json', 'colors.json']   # caches publics posés à la 1re installation
 TVSETUP_FILES = ['README.md', 'savtv_tvsetup/**', 'scripts/*', 'tests/**']
 TVSETUP_SKIP = ['protected.json', '*/protected.json', 'tvs.json', '*.pyc', '*.log']

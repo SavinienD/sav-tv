@@ -154,6 +154,18 @@ class UpdaterTest(unittest.TestCase):
         self.assertTrue(self.svc.alive()); self.assertEqual(self.tv, ['1.1.0'])
         self.assertFalse(self.u.state().get('trial')); self.assertEqual(su.status(self.u)['version'], '1.1.0')
 
+    def test_dossier_ouvert(self):
+        # 17/12 : l'appli Films lancée depuis DATA\pc (dossier courant) -> rmtree laisse pc\ vide, copytree échouait
+        import subprocess
+        p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], cwd=os.path.join(self.data, 'pc'), stdin=subprocess.DEVNULL)
+        try:
+            self.pub('1.1.0')
+            r = self.u.run()
+            self.assertEqual(r['etat'], 'mis_a_jour', r)
+            self.assertEqual(self.u.current(), '1.1.0')
+            self.assertEqual(rd(self.data, 'pc', 'savtv_service.py'), '# service 1.1.0')
+        finally: p.kill(); p.wait()
+
     def test_apk_android(self):
         self.rel.publish('1.1.0', {'SavTV-update-1.1.0.zip': payload('1.1.0'), 'SavTV-androidtv-1.1.0.apk': b'apk'})
         os.makedirs(os.path.join(self.data, 'apk')); open(os.path.join(self.data, 'apk', 'SavTV-androidtv-1.0.0.apk'), 'wb').close()

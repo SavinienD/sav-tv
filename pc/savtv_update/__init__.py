@@ -250,8 +250,8 @@ class Updater:
         """Copie src (pc, tv-iptv, tv-relais) dans DATA ; le code du relais absent de src disparaît."""
         for d in CODE_DIRS:
             if os.path.isdir(os.path.join(src, d)):
-                shutil.rmtree(os.path.join(self.data, d), ignore_errors=True)
-                shutil.copytree(os.path.join(src, d), os.path.join(self.data, d))
+                shutil.rmtree(os.path.join(self.data, d), ignore_errors=True)   # un dossier ouvert (appli Films lancée) reste, vide
+                shutil.copytree(os.path.join(src, d), os.path.join(self.data, d), dirs_exist_ok=True)
         rd = os.path.join(self.data, RELAIS); os.makedirs(rd, exist_ok=True)
         managed = set(json.loads(_read(os.path.join(src, 'files.json'), '[]')))   # sauvegarde : tout ce que le paquet avait posé
         for f in set(self._relais_code(rd)) | managed:

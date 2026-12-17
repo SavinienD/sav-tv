@@ -1,7 +1,10 @@
 """Sav TV — fenêtre du PC (lancée par le raccourci du bureau, sous le compte de l'utilisateur).
 Ouvre http://localhost:<port>/admin dans une fenêtre dédiée (Edge ou Chrome en mode « application »),
-sinon dans le navigateur par défaut. Si le service ne répond pas, affiche une page d'aide locale."""
-import json, os, subprocess, sys, time, urllib.request, webbrowser
+sinon dans le navigateur par défaut. Si le service ne répond pas, affiche une page d'aide locale.
+Usage : pythonw savtv_window.py [--tele] [--port N] [--test-port N [--cache]]
+  --tele       ouvre la carte « Installer Sav TV sur une télé » et lance la recherche (/admin/#tele)
+  --port       port du serveur (défaut : config.json) ; --test-port : test automatique (port CDP, profil temporaire)."""
+import json, os, subprocess, sys, tempfile, time, urllib.request, webbrowser
 
 DATA = os.path.join(os.environ.get('ProgramData', r'C:\ProgramData'), 'SavTV')
 OFFLINE = """<!doctype html><meta charset="utf-8"><title>Sav TV</title>
@@ -39,12 +42,15 @@ def offline_page(p):
 
 
 def main():
-    p = port()
+    a = sys.argv[1:]
+    p = int(a[a.index('--port') + 1]) if '--port' in a else port()
+    test = {'port': int(a[a.index('--test-port') + 1]), 'cache': '--cache' in a} if '--test-port' in a else None
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import fenetre
-    prof = os.path.join(os.environ.get('LOCALAPPDATA', os.path.expanduser('~')), 'SavTV', 'fenetre')
-    fenetre.ouvrir('http://localhost:%d/admin/' % p, prof, 'Sav TV', icone=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'admin', 'favicon.ico'),
-                   attendre_url=lambda: up(p))
+    prof = tempfile.mkdtemp(prefix='savtv_fenetre_') if test else os.path.join(os.environ.get('LOCALAPPDATA', os.path.expanduser('~')), 'SavTV', 'fenetre')
+    page = '/admin/#tele' if '--tele' in a else '/admin/'
+    fenetre.ouvrir('http://localhost:%d%s' % (p, page), prof, 'Sav TV', icone=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'admin', 'favicon.ico'),
+                   attendre_url=lambda: up(p), test=test)
 
 
 if __name__ == '__main__':

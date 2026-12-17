@@ -21,6 +21,7 @@ SUITES = [
     ("lanceur (Chrome headless)", [PY, "tests/test_boot.py"]),
     ("ES5", ["node", "tests/es5_check.js"]),
     ("carte admin (savtv-pc)", [PY, "tests/test_admin_tv.py"]),
+    ("console + raccourci télé (savtv-pc)", [PY, "tests/test_installer_tele.py"]),
 ]
 
 

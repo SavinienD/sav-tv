@@ -16,7 +16,8 @@ const CSS = `
 .tvp .ev .fail{color:var(--bad)}.tvp .ev .warn{color:var(--warn)}.tvp .ev .ok{color:var(--ok)}
 .tvp .gd{background:#0f0f15;border-radius:14px;padding:6px 18px 14px;margin-top:12px;max-height:520px;overflow:auto}
 .tvp .gd img{max-width:100%;border-radius:10px}.tvp .gd table{border-collapse:collapse}.tvp .gd td,.tvp .gd th{border:1px solid #33333f;padding:6px 8px;font-size:13px}
-.tvp a{color:#64a8ff}.tvp .tag.bad{color:var(--bad)}.tvp .tag.warn{color:var(--warn)}`;
+.tvp a{color:#64a8ff}.tvp .tag.bad{color:var(--bad)}.tvp .tag.warn{color:var(--warn)}
+.card.tvp-deep{box-shadow:0 0 0 2px var(--acc);scroll-margin-top:112px}`;
 let api, toast, esc, root, S = {scan: null, job: null, answers: {}, tv: null, since: 0, timer: 0, events: []};
 
 function plat(t) { return PLAT[t.platform] || t.platform || "?"; }
@@ -39,6 +40,19 @@ async function render(el, sav) {
   el.querySelector("#tvp-deep").onclick = () => scan(true);
   el.querySelector("#tvp-help").onclick = e => { e.preventDefault(); guide("index"); };
   await state();
+  auto();
+  if (!window.__tvpHash) { window.__tvpHash = 1; window.addEventListener("hashchange", auto); }
+}
+
+// lien profond /admin/#tele (raccourci « Installer Sav TV sur une télé ») : carte en vue, recherche lancée
+async function auto() {
+  if (!/^#(tele|tv)$/.test(location.hash)) return;
+  const sec = root.closest("section") || root;
+  sec.classList.add("tvp-deep"); sec.scrollIntoView({block: "start"});
+  try { if ((await api("status")).portable) return; } catch (e) { return; }      // mode découverte : rien n'est cherché
+  if (S.job || root.querySelector("#tvp-scan").disabled) return;
+  await scan(false);
+  sec.scrollIntoView({block: "start"});
 }
 
 async function state() {

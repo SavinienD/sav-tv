@@ -118,17 +118,23 @@ Source: "{#Stage}\dl\*"; DestDir: "{app}\dl"; Tasks: dl; Flags: ignoreversion re
 #endif
 #endif
 Source: "{#Stage}\seed\tv-relais\*"; DestDir: "{#DataDir}\tv-relais"; Flags: onlyifdoesntexist uninsneveruninstall
+; repli sans fenêtre du raccourci « Installer Sav TV sur une télé » (console : python -m installer_tele)
+Source: "Installer Sav TV sur une télé.cmd"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\service\network.xml"; DestDir: "{#DataDir}\jellyfin\data\config"; Flags: onlyifdoesntexist uninsneveruninstall
 
 [Icons]
 #ifdef TestMode
 Name: "{autoprograms}\Sav TV (test)"; Filename: "{app}\python\pythonw.exe"; Parameters: """{#DataDir}\pc\films\films_pc.py"""; WorkingDir: "{#DataDir}\pc\films"; IconFilename: "{app}\savtv.ico"
 Name: "{autoprograms}\Sav TV — Réglages (test)"; Filename: "{app}\python\pythonw.exe"; Parameters: """{#DataDir}\pc\savtv_window.py"""; WorkingDir: "{app}"; IconFilename: "{app}\savtv.ico"
+Name: "{autoprograms}\Installer Sav TV sur une télé (test)"; Filename: "{app}\python\pythonw.exe"; Parameters: """{#DataDir}\pc\savtv_window.py"" --tele"; WorkingDir: "{app}"; IconFilename: "{app}\savtv.ico"
 #else
 ; une seule appli : « Sav TV » = films, séries, téléchargements et télé ; les réglages du serveur sont dans sa roue dentée (et ici, dans le menu Démarrer)
 Name: "{autoprograms}\Sav TV"; Filename: "{app}\python\pythonw.exe"; Parameters: """{#DataDir}\pc\films\films_pc.py"""; WorkingDir: "{#DataDir}\pc\films"; IconFilename: "{app}\savtv.ico"; Comment: "Films, séries, téléchargements et télé"
 Name: "{autodesktop}\Sav TV"; Filename: "{app}\python\pythonw.exe"; Parameters: """{#DataDir}\pc\films\films_pc.py"""; WorkingDir: "{#DataDir}\pc\films"; IconFilename: "{app}\savtv.ico"; Comment: "Films, séries, téléchargements et télé"
 Name: "{autoprograms}\Sav TV — Réglages"; Filename: "{app}\python\pythonw.exe"; Parameters: """{#DataDir}\pc\savtv_window.py"""; WorkingDir: "{app}"; IconFilename: "{app}\savtv.ico"; Comment: "Réglages du serveur Sav TV (vidéos, télés, comptes, mises à jour)"
+; ouvre directement la carte « Installer Sav TV sur une télé » de la page admin et lance la recherche (/admin/#tele)
+Name: "{autoprograms}\Installer Sav TV sur une télé"; Filename: "{app}\python\pythonw.exe"; Parameters: """{#DataDir}\pc\savtv_window.py"" --tele"; WorkingDir: "{app}"; IconFilename: "{app}\savtv.ico"; Comment: "Cherche les télés du réseau et y installe Sav TV"
+Name: "{autodesktop}\Installer Sav TV sur une télé"; Filename: "{app}\python\pythonw.exe"; Parameters: """{#DataDir}\pc\savtv_window.py"" --tele"; WorkingDir: "{app}"; IconFilename: "{app}\savtv.ico"; Comment: "Cherche les télés du réseau et y installe Sav TV"
 Name: "{autoprograms}\Guide Sav TV (à imprimer)"; Filename: "{#DataDir}\pc\admin\guide.pdf"; Comment: "Le guide en une page de la télécommande Sav TV"
 #endif
 [Run]

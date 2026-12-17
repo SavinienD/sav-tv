@@ -576,7 +576,9 @@ def tv_hook_default(data):
     pc = next((d for d in (os.path.join(data, 'pc', 'tvdeploy'), os.path.join(data, 'pc')) if os.path.isdir(os.path.join(d, 'savtv_tvsetup'))), None)
     if not pc: return None
     env = dict(os.environ, PYTHONPATH=pc, PYTHONIOENCODING='utf-8', SAVTV_TVSETUP_DATA=os.path.join(data, 'tvsetup'))
-    r = subprocess.run([sys.executable, '-X', 'utf8', '-m', 'savtv_tvsetup', 'redeploy', '--app', os.path.join(data, 'tv-iptv'), '--data', data, '--json'],
+    # Python embarqué (python._pth) : PYTHONPATH et le dossier courant sont ignorés -> chemin ajouté à la main
+    boot = 'import sys; sys.path.insert(0, sys.argv.pop(1)); from savtv_tvsetup.__main__ import main; sys.exit(main(sys.argv[1:]))'
+    r = subprocess.run([sys.executable, '-X', 'utf8', '-c', boot, pc, 'redeploy', '--app', os.path.join(data, 'tv-iptv'), '--data', data, '--json'],
                        cwd=pc, capture_output=True, timeout=1800, creationflags=NOWIN, stdin=subprocess.DEVNULL, env=env)
     res = None
     for line in reversed(r.stdout.decode('utf-8', 'replace').strip().splitlines()):

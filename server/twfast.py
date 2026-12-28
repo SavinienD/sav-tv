@@ -293,6 +293,11 @@ class Sess:
             except Exception as e:
                 tries += 1; log(s.login, 'err', e)
                 if tries > 5: s.err = str(e)[:120]; break
+                if tries >= 2:   # serveur Twitch (edge) muet, ex. euc12 le 28/12 : nouveau master = autre adresse ; le cache VARC (300 s) rendait l'adresse morte à chaque relance de la télé
+                    VARC.pop(s.login, None)
+                    try: s.resolve(fresh=True); log(s.login, 'adresse Twitch renouvelée')
+                    except Offline: s.err = 'offline'; break
+                    except Exception as e2: log(s.login, 'renouvellement', str(e2)[:80])
             per = (3.0, 1.2, 0.7)[s.lvl]
             s.kick.wait(max(0.05, per - (time.time() - t0))); s.kick.clear()
         with s.cond: s.cond.notify_all()
@@ -403,7 +408,9 @@ class Sess:
 def get(login, lvl=2, new_player=False):
     with LOCK:
         s = SESS.get(login)
-        if s and (not s.alive or s.err): s.stop(); SESS.pop(login, None); s = None
+        if s and (not s.alive or s.err):
+            if s.err and s.err != 'offline': VARC.pop(login, None)   # session morte sur erreur réseau : ne pas rejouer la même adresse Twitch
+            s.stop(); SESS.pop(login, None); s = None
         if not s:
             s = SESS[login] = Sess(login, lvl)
             log(login, 'session', ('léger', 'préchauffage', 'lecture')[lvl])

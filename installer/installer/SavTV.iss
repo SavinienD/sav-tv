@@ -219,12 +219,26 @@ begin
   end;
 end;
 
+procedure ScDo(const Args: String);
+var Code: Integer;
+begin
+  Exec(ExpandConstant('{sys}\sc.exe'), Args, '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  { mise à jour : arrêter les services avant de remplacer les fichiers }
+  { mise à jour : arrêter les services avant de remplacer les fichiers.
+    D'abord couper la relance automatique : un service tombé en boucle était relancé par Windows pendant la copie,
+    relançait Jellyfin et reverrouillait SavTVJellyfin.exe (DeleteFile code 5 -> installation annulée, python\Lib\site-packages vidé).
+    La relance est remise par les « sc failure » de la section [Run]. }
+  ScDo('failure SavTV reset= 0 actions= ""');
+  ScDo('failure SavTVJellyfin reset= 0 actions= ""');
   StopService(ExpandConstant('{app}\service\SavTV.exe'));
   StopService(ExpandConstant('{app}\service\SavTVJellyfin.exe'));
+  ScDo('stop SavTV');
+  ScDo('stop SavTVJellyfin');
   DlServicesDo('stop');
+  Sleep(2000);
   Result := '';
 end;
 

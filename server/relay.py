@@ -156,14 +156,18 @@ def tv_on():
 SLEEP = {'at': 0}
 def tv_watch():
     """Démarrage auto : quand la télé s'allume, lance Sav TV. Minuterie veille : KEY_POWER à l'échéance."""
-    was = tv_on()
+    was = tv_on(); off = 0 if was else time.time()
     while True:
         time.sleep(4)
         on = tv_on()
+        if was and not on: off = time.time()
         if on and not was:
             time.sleep(8); RWS['ws'] = None
-            try: log('autostart Sav TV via', launch_sav())
-            except Exception as e: log('autostart err', e)
+            # changement d'IP (DHCP) ou micro-coupure : la télé n'était pas éteinte, ne rien relancer par-dessus (27/12)
+            if time.time() - SEEN['tv'] < 60 or time.time() - off < 120: log('autostart ignoré : télé déjà allumée')
+            else:
+                try: log('autostart Sav TV via', launch_sav())
+                except Exception as e: log('autostart err', e)
         if not on: RWS['ws'] = None
         was = on
         if SLEEP['at'] and time.time() >= SLEEP['at']:

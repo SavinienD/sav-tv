@@ -1,5 +1,9 @@
 # Journal des versions
 
+## 1.9.19
+
+- Mises à jour : un PC dont Windows ne connaît pas encore le certificat de GitHub ne reste plus bloqué sur « certificate verify failed » ; Sav TV utilise alors ses propres certificats.
+
 ## 1.9.18
 
 - Twitch sur la télé : un serveur Twitch qui ne répond plus ne fait plus sauter l'image à répétition (nouvelle adresse demandée après 2 échecs, au lieu de rejouer la même).

@@ -1,5 +1,10 @@
 # Journal des versions
 
+## 1.9.18
+
+- Twitch sur la télé : un serveur Twitch qui ne répond plus ne fait plus sauter l'image à répétition (nouvelle adresse demandée après 2 échecs, au lieu de rejouer la même).
+- Le démarrage automatique de Sav TV ne relance plus l'appli pendant un live quand la télé change d'adresse sur le réseau ou se reconnecte.
+- Installeur complet par-dessus une installation existante : il ne s'arrête plus à mi-chemin (fichier de service verrouillé) en laissant Python vide.
 ## 1.9.17
 
 - Sous-titres réglables comme sur Netflix (Réglages › Sous-titres, ou pendant la lecture dans « Audio et sous-titres ») : taille, couleur du texte (blanc, jaune, cyan, vert, rose), fond (aucun, ombré, noir opaque), police grasse, et 4 préréglages dont « Jaune sur noir ». Valable pour les films, séries et YouTube ; le choix est gardé même après une réinstallation.

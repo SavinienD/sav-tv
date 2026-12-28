@@ -442,6 +442,42 @@ class UpdaterTest(unittest.TestCase):
         T[0] = t0 + 24 * 3600 + 60; self.relay_log(self.stamp(T[0] - 60) + ' tv: play_start x')
         self.assertEqual(self.u.run()['etat'], 'mis_a_jour')   # au-delà de 24 h : seul un flux actif retient
 
+class RepliCertificats(unittest.TestCase):
+    """Magasin Windows sans la racine de GitHub : repli sur certifi, mais seulement pour cette erreur-là."""
+    def _faux(self, appels, erreur):
+        def f(rq, timeout=30, context=None):
+            appels.append(context)
+            if context is None: raise erreur
+            return 'ok'
+        return f
+
+    def test_repli_certifi(self):
+        import ssl, types, urllib.error, urllib.request
+        from unittest import mock
+        appels = []
+        err = urllib.error.URLError(ssl.SSLCertVerificationError(1, 'unable to get local issuer certificate'))
+        faux_certifi = types.SimpleNamespace(where=lambda: '/bundle.pem')
+        with mock.patch.object(urllib.request, 'urlopen', self._faux(appels, err)), mock.patch.dict(sys.modules, {'certifi': faux_certifi}), \
+             mock.patch.object(ssl, 'create_default_context', lambda cafile=None: ('ctx', cafile)):
+            self.assertEqual(su._get('https://exemple.test/x'), 'ok')
+        self.assertEqual(appels, [None, ('ctx', '/bundle.pem')])
+
+    def test_autre_panne_reseau_pas_de_repli(self):
+        import urllib.error, urllib.request
+        from unittest import mock
+        appels = []
+        with mock.patch.object(urllib.request, 'urlopen', self._faux(appels, urllib.error.URLError(ConnectionRefusedError()))):
+            with self.assertRaises(urllib.error.URLError): su._get('https://exemple.test/x')
+        self.assertEqual(appels, [None])
+
+    def test_sans_certifi_erreur_d_origine(self):
+        import ssl, urllib.error, urllib.request
+        from unittest import mock
+        appels = []
+        err = urllib.error.URLError(ssl.SSLCertVerificationError(1, 'unable to get local issuer certificate'))
+        with mock.patch.object(urllib.request, 'urlopen', self._faux(appels, err)), mock.patch.dict(sys.modules, {'certifi': None}):
+            with self.assertRaises(urllib.error.URLError) as c: su._get('https://exemple.test/x')
+        self.assertIs(c.exception, err); self.assertEqual(appels, [None])
 
 if __name__ == '__main__':
     unittest.main()

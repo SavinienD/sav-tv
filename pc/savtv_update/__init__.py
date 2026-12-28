@@ -12,7 +12,7 @@ au-delà de 24 h, mise à jour à la première vérification sans flux actif. Pa
   -> remplacement -> démarrage -> /ping -> télés. Sans réponse : la sauvegarde revient et la version est écartée.
 Si runtime.txt change (Python, Jellyfin...), c'est SavTV-Setup-<v>.exe /VERYSILENT qui fait le travail.
 """
-import hashlib, json, os, re, shutil, socket, subprocess, sys, threading, time, urllib.error, urllib.request, zipfile
+import hashlib, json, os, re, shutil, socket, ssl, subprocess, sys, threading, time, urllib.error, urllib.request, zipfile
 
 REPO = os.environ.get('SAVTV_REPO', 'SavinienD/sav-tv')
 RELEASES = os.environ.get('SAVTV_RELEASES_URL', 'https://github.com/%s/releases' % REPO)
@@ -47,7 +47,14 @@ def sha256(path):
 
 
 def _get(url, timeout=30):
-    return urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'SavTV-updater'}), timeout=timeout)
+    rq = urllib.request.Request(url, headers={'User-Agent': 'SavTV-updater'})
+    try: return urllib.request.urlopen(rq, timeout=timeout)
+    except urllib.error.URLError as e:
+        # magasin de certificats Windows sans la racine de GitHub (Windows ne la récupère qu'à la demande, Python ne la déclenche pas) : repli sur les certificats de certifi
+        if not isinstance(getattr(e, 'reason', None), ssl.SSLCertVerificationError): raise
+        try: import certifi
+        except ImportError: raise e
+        return urllib.request.urlopen(rq, timeout=timeout, context=ssl.create_default_context(cafile=certifi.where()))
 
 
 def _read(p, default=''):
